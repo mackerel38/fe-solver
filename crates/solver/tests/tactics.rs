@@ -209,6 +209,20 @@ fn tactic_rational_split_family() {
     }
 }
 
+/// 区間の中で各点ごとに x か −x を選ぶ病的な解: (−1/2, −1/4) の x では x f(x) = −x² > −1/4 なので引数が区間に戻らない。
+/// 検証核は区切り点で場合を細分し、区間演算で引数の区間を決める（FE-0347 型の係数を変えた式）
+#[test]
+fn tactic_arbitrary_family_interval() {
+    let eq = "f(x*f(x) + 2*f(y)^2) = x*f(x) + 2*y^2";
+    let (l, r, out) = run(eq, 10);
+    assert_eq!(out.status, "special_exist", "{}", eq);
+    let fam = out.arb_found.clone().expect("任意の区間をもつ族がない");
+    assert_eq!(fam.breaks().len(), 2, "{}: 区間の族でない", eq);
+    let fresh = Kernel::new(l.clone(), r.clone()).unwrap();
+    assert!(fresh.verify_arbitrary(fam.breaks().to_vec(), fam.pieces().to_vec()).is_ok(), "{}: 新しい検証核で確かめられない", eq);
+    check_families(eq, &l, &r, &out);
+}
+
 /// 零点の補題を早めに試し、選言の中の f(s) = 0 にも当てはめる: 引数を等しくする代入で「f(x) = 0 ∨ f(x − f(x)) = 0」を得て、
 /// 「f(t) = 0 ⇒ t = 0」で「x = 0 ∨ x − f(x) = 0」にする。f(x·f(x) + c·xy) = f(x²) + c·f(x)f(y) の型
 #[test]

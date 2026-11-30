@@ -12,6 +12,12 @@
 //!   3. 各場合で、左辺 − 右辺が恒等的に 0 になるか、記録した条件が両立しない（同じ v が異なる区間に属する）
 //!      ことを確認する。点の区間 {b} の条件 v = b は、v が変数について定数係数の 1 次なら代入して使う。
 //!   どの場合も示せなければ検証は失敗する（健全だが不完全）。
+//!   区間の細分: 1 の各符号の場合を、さらに族の区切り点で分ける（正の場合は 0 より大きい区切り点 b₁ < … < b_k で
+//!   (0, b₁), {b₁}, (b₁, b₂), …, (b_k, ∞) に、負の場合も同様）。点の場合は定数を代入する。開区間の場合は、その閉包 [lo, hi]
+//!   を変数の範囲として、2 の所属の判定で符号が決まらないとき、多項式の値の範囲を区間演算（有理数で厳密に、無限大を含む
+//!   区間の和・積・べき）で評価して決める（値の範囲が l より大きければ (l, …) に入る、など）。閉包は実際の範囲を含むので、
+//!   区間演算の結論は実際の値についても成り立つ（決まらなければ従来どおり区間ごとに分ける）。各符号の場合が細分で
+//!   重なりなく覆われるので、すべての細分で確かめれば元の符号の場合を確かめたことになる。
 //!
 //! 任意の区間をもつ族（ArbFamily、病的な解の存在の証明に使う）: 開区間の一部を「任意の値」にできる。
 //!   - Free: その区間で f は任意の関数。NonNeg / NonPos: 値が 0 以上 / 0 以下の任意の関数。
@@ -135,6 +141,109 @@ pub(crate) fn weak_sign_of(p: &Poly, sx: i32, sy: i32, csign: &[(u32, i32)]) -> 
     s
 }
 
+/// 拡張された有理数（区間演算の端点）
+#[derive(Clone, Debug, PartialEq)]
+enum Ext {
+    NegInf,
+    Fin(Q),
+    PosInf,
+}
+
+impl Ext {
+    fn sgn(&self) -> i32 {
+        match self {
+            Ext::NegInf => -1,
+            Ext::PosInf => 1,
+            Ext::Fin(q) => {
+                if q.is_positive() {
+                    1
+                } else if q.is_negative() {
+                    -1
+                } else {
+                    0
+                }
+            }
+        }
+    }
+    fn mul(&self, o: &Ext) -> Ext {
+        match (self, o) {
+            (Ext::Fin(a), Ext::Fin(b)) => Ext::Fin(a * b),
+            _ => match self.sgn() * o.sgn() {
+                // 0 × ∞ は、有限の値の積の範囲の端点としては 0（端点が 0 なら積の値も 0 を端点にとる）
+                0 => Ext::Fin(Q::zero()),
+                1 => Ext::PosInf,
+                _ => Ext::NegInf,
+            },
+        }
+    }
+    fn add(&self, o: &Ext) -> Ext {
+        match (self, o) {
+            (Ext::Fin(a), Ext::Fin(b)) => Ext::Fin(a + b),
+            (Ext::NegInf, _) | (_, Ext::NegInf) => Ext::NegInf,
+            _ => Ext::PosInf,
+        }
+    }
+    fn le(&self, o: &Ext) -> bool {
+        match (self, o) {
+            (Ext::NegInf, _) | (_, Ext::PosInf) => true,
+            (Ext::PosInf, _) | (_, Ext::NegInf) => false,
+            (Ext::Fin(a), Ext::Fin(b)) => a <= b,
+        }
+    }
+}
+
+/// 閉区間 [lo, hi]（端点は無限大でもよい）
+type Iv = (Ext, Ext);
+
+fn iv_mul(a: &Iv, b: &Iv) -> Iv {
+    let ps = [a.0.mul(&b.0), a.0.mul(&b.1), a.1.mul(&b.0), a.1.mul(&b.1)];
+    let mut lo = ps[0].clone();
+    let mut hi = ps[0].clone();
+    for p in &ps[1..] {
+        if p.le(&lo) {
+            lo = p.clone();
+        }
+        if hi.le(p) {
+            hi = p.clone();
+        }
+    }
+    (lo, hi)
+}
+
+fn iv_pow(a: &Iv, e: u32) -> Iv {
+    let mut r: Iv = (Ext::Fin(Q::one()), Ext::Fin(Q::one()));
+    for _ in 0..e {
+        r = iv_mul(&r, a);
+    }
+    // 偶数乗は 0 以上（区間の積の繰り返しでは負の下端が出ることがあるので切り上げる）
+    if e % 2 == 0 && r.0.sgn() < 0 {
+        r.0 = Ext::Fin(Q::zero());
+    }
+    r
+}
+
+/// 多項式の値の範囲（変数 Var(i) の範囲は bx[i]、記号の符号は csign）。区間演算で、実際の値の範囲を含む閉区間を返す
+fn range(p: &Poly, bx: &[Iv; 2], csign: &[(u32, i32)]) -> Option<Iv> {
+    let mut acc: Iv = (Ext::Fin(Q::zero()), Ext::Fin(Q::zero()));
+    for (m, c) in p.terms() {
+        let mut t: Iv = (Ext::Fin(c.clone()), Ext::Fin(c.clone()));
+        for (a, e) in m.factors() {
+            let base: Iv = match a {
+                Atom::Var(i) if (*i as usize) < 2 => bx[*i as usize].clone(),
+                Atom::Const(i) => match csign.iter().find(|(j, _)| j == i).map(|(_, sg)| *sg) {
+                    Some(1) | Some(2) => (Ext::Fin(Q::zero()), Ext::PosInf),
+                    Some(-1) | Some(-2) => (Ext::NegInf, Ext::Fin(Q::zero())),
+                    _ => (Ext::NegInf, Ext::PosInf),
+                },
+                _ => return None,
+            };
+            t = iv_mul(&t, &iv_pow(&base, *e));
+        }
+        acc = (acc.0.add(&t.0), acc.1.add(&t.1));
+    }
+    Some(acc)
+}
+
 /// 区間の種類（任意の区間をもつ族）。Fixed は固定の多項式、他は任意に選べる値。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ArbPiece {
@@ -205,10 +314,17 @@ impl Syms {
 }
 
 /// v が区間 i にあるかの判定: Some(true)/Some(false)/None（不明）
-fn member(breaks: &[Q], i: usize, v: &Poly, sx: i32, sy: i32, csign: &[(u32, i32)]) -> Option<bool> {
+fn member(breaks: &[Q], i: usize, v: &Poly, sx: i32, sy: i32, bx: &[Iv; 2], csign: &[(u32, i32)]) -> Option<bool> {
     let (lo, hi) = interval(breaks, i);
+    // 区間演算での値の範囲（v − c の下端が正なら v > c など）
+    let rg = |c: &Q| range(&v.sub(&Poly::constant(c.clone())), bx, csign);
     if i % 2 == 1 {
         let b = lo.unwrap();
+        if let Some((l, h)) = rg(&b) {
+            if l.sgn() > 0 || h.sgn() < 0 {
+                return Some(false);
+            }
+        }
         return match sign_of_with(&v.sub(&Poly::constant(b)), sx, sy, csign)? {
             0 => Some(true),
             _ => Some(false),
@@ -216,7 +332,7 @@ fn member(breaks: &[Q], i: usize, v: &Poly, sx: i32, sy: i32, csign: &[(u32, i32
     }
     let mut res = Some(true);
     if let Some(l) = lo {
-        let d = v.sub(&Poly::constant(l));
+        let d = v.sub(&Poly::constant(l.clone()));
         match sign_of_with(&d, sx, sy, csign) {
             Some(1) => {}
             Some(_) => return Some(false),
@@ -225,12 +341,16 @@ fn member(breaks: &[Q], i: usize, v: &Poly, sx: i32, sy: i32, csign: &[(u32, i32
                 if weak_sign_of(&d, sx, sy, csign) == Some(-1) {
                     return Some(false);
                 }
-                res = None
+                match rg(&l) {
+                    Some((a, _)) if a.sgn() > 0 => {}
+                    Some((_, b)) if b.sgn() <= 0 => return Some(false),
+                    _ => res = None,
+                }
             }
         }
     }
     if let Some(h) = hi {
-        let d = v.sub(&Poly::constant(h));
+        let d = v.sub(&Poly::constant(h.clone()));
         match sign_of_with(&d, sx, sy, csign) {
             Some(-1) => {}
             Some(_) => return Some(false),
@@ -238,7 +358,11 @@ fn member(breaks: &[Q], i: usize, v: &Poly, sx: i32, sy: i32, csign: &[(u32, i32
                 if weak_sign_of(&d, sx, sy, csign) == Some(1) {
                     return Some(false);
                 }
-                res = None
+                match rg(&h) {
+                    Some((_, b)) if b.sgn() < 0 => {}
+                    Some((a, _)) if a.sgn() >= 0 => return Some(false),
+                    _ => res = None,
+                }
             }
         }
     }
@@ -246,7 +370,7 @@ fn member(breaks: &[Q], i: usize, v: &Poly, sx: i32, sy: i32, csign: &[(u32, i32
 }
 
 /// 多項式 p の f を族で展開した場合の一覧
-fn expand(p: &Poly, breaks: &[Q], pieces: &[ArbPiece], sx: i32, sy: i32, budget: &mut usize, syms: &mut Syms) -> Option<Vec<Case>> {
+fn expand(p: &Poly, breaks: &[Q], pieces: &[ArbPiece], sx: i32, sy: i32, bx: &[Iv; 2], budget: &mut usize, syms: &mut Syms) -> Option<Vec<Case>> {
     let mut acc: Vec<Case> = vec![Case { value: Poly::zero(), conds: vec![], choices: vec![] }];
     for (m, c) in p.terms() {
         // 単項式ごとに、各原子の場合を掛け合わせる
@@ -256,9 +380,9 @@ fn expand(p: &Poly, breaks: &[Q], pieces: &[ArbPiece], sx: i32, sy: i32, budget:
                 Atom::Var(_) => vec![Case { value: Poly::from_atom(a.clone()), conds: vec![], choices: vec![] }],
                 Atom::F(arg) => {
                     let mut out = Vec::new();
-                    for ac in expand(arg, breaks, pieces, sx, sy, budget, syms)? {
+                    for ac in expand(arg, breaks, pieces, sx, sy, bx, budget, syms)? {
                         for (i, pc) in pieces.iter().enumerate() {
-                            let mem = member(breaks, i, &ac.value, sx, sy, &syms.csign);
+                            let mem = member(breaks, i, &ac.value, sx, sy, bx, &syms.csign);
                             if mem == Some(false) {
                                 continue;
                             }
@@ -491,25 +615,67 @@ fn verify_general(lhs: &Poly, rhs: &Poly, breaks: &[Q], pieces: &[ArbPiece]) -> 
     let d = lhs.sub(rhs);
     for sx in [-1, 0, 1] {
         for sy in [-1, 0, 1] {
-            let mut s = vec![Poly::var(0), Poly::var(1)];
-            if sx == 0 {
-                s[0] = Poly::zero();
-            }
-            if sy == 0 {
-                s[1] = Poly::zero();
-            }
-            let dd = d.subst_vars(&s);
-            let mut budget = 20000usize;
-            let mut syms = Syms { table: vec![], csign: vec![] };
-            let cases = expand(&dd, breaks, pieces, sx, sy, &mut budget, &mut syms).ok_or("場合が多すぎる")?;
-            for c in &cases {
-                if !case_ok(c, breaks) {
-                    return Err(format!("符号 ({}, {}) の場合に方程式を満たすことを示せない", sx, sy));
+            for cx in cells(sx, breaks) {
+                for cy in cells(sy, breaks) {
+                    let mut s = vec![Poly::var(0), Poly::var(1)];
+                    if let Cell::Point(q) = &cx {
+                        s[0] = Poly::constant(q.clone());
+                    }
+                    if let Cell::Point(q) = &cy {
+                        s[1] = Poly::constant(q.clone());
+                    }
+                    let bx: [Iv; 2] = [cx.hull(), cy.hull()];
+                    let dd = d.subst_vars(&s);
+                    let mut budget = 20000usize;
+                    let mut syms = Syms { table: vec![], csign: vec![] };
+                    let cases = expand(&dd, breaks, pieces, sx, sy, &bx, &mut budget, &mut syms).ok_or("場合が多すぎる")?;
+                    for c in &cases {
+                        if !case_ok(c, breaks) {
+                            return Err(format!("符号 ({}, {}) の場合に方程式を満たすことを示せない", sx, sy));
+                        }
+                    }
                 }
             }
         }
     }
     Ok(())
+}
+
+/// 変数の範囲の細分（符号の場合を区切り点で分けたもの）
+#[derive(Clone, Debug)]
+enum Cell {
+    /// 1 点（定数を代入する）
+    Point(Q),
+    /// 開区間 (lo, hi)（None は無限）
+    Open(Option<Q>, Option<Q>),
+}
+
+impl Cell {
+    /// 閉包（区間演算に使う。開区間の実際の範囲を含む）
+    fn hull(&self) -> Iv {
+        match self {
+            Cell::Point(q) => (Ext::Fin(q.clone()), Ext::Fin(q.clone())),
+            Cell::Open(l, h) => (l.clone().map_or(Ext::NegInf, Ext::Fin), h.clone().map_or(Ext::PosInf, Ext::Fin)),
+        }
+    }
+}
+
+/// 符号 s の範囲（s = 0 なら {0}、s = 1 なら (0, ∞)、s = −1 なら (−∞, 0)）を、その中の区切り点で重なりなく分ける
+fn cells(s: i32, breaks: &[Q]) -> Vec<Cell> {
+    if s == 0 {
+        return vec![Cell::Point(Q::zero())];
+    }
+    let mut pts: Vec<Q> = breaks.iter().filter(|b| if s > 0 { b.is_positive() } else { b.is_negative() }).cloned().collect();
+    pts.sort();
+    let (mut lo, end) = if s > 0 { (Some(Q::zero()), None) } else { (None, Some(Q::zero())) };
+    let mut out = Vec::new();
+    for b in pts {
+        out.push(Cell::Open(lo.clone(), Some(b.clone())));
+        out.push(Cell::Point(b.clone()));
+        lo = Some(b);
+    }
+    out.push(Cell::Open(lo, end));
+    out
 }
 
 /// 区分的な族が方程式 lhs = rhs の解であることを確かめる

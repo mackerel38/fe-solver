@@ -136,7 +136,8 @@ fn eval_poly(p: &Poly, xv: &Q, yv: &Q, f: &dyn Fn(&Q) -> Q) -> Q {
 
 /// 任意の区間をもつ族が、具体的な関数（4 通りの値の選び方）で方程式を有理数の点で厳密に満たすこと（検証核とは独立の確認）
 fn check_arb_numerically(eq_desc: &str, l: &Poly, r: &Poly, fam: &fe_kernel::ArbFamily) {
-    let pts = [q(-3), q(-2), q(-1), qf(-1, 2), q(0), qf(1, 3), q(1), q(2), qf(5, 2)];
+    // 区切り点の間の点（(−1/2, −1/4) の −3/8・−5/16 なども）を含める
+    let pts = [q(-3), q(-2), q(-1), qf(-3, 4), qf(-1, 2), qf(-3, 8), qf(-5, 16), qf(-1, 8), q(0), qf(1, 8), qf(5, 16), qf(1, 3), qf(3, 4), q(1), q(2), qf(5, 2)];
     for seed in 0..4u64 {
         let f = arb_member(fam, seed);
         for a in &pts {

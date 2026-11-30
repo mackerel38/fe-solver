@@ -382,6 +382,20 @@ pub fn find_arb_candidates(k: &Kernel) -> Option<fe_kernel::ArbFamily> {
             }
         }
     }
+    // 0 を含まない区間 (a, b) の中だけで各点ごとに 2 つの式の一方を選び、外は固定の式 g とした族
+    // （効く類: f(x f(x) + f(y)²) = x f(x) + y² のように、区間の中の x で x f(x) = −x² になっても引数が区間に戻らない型）
+    let qf = |n: i64, d: i64| Q::new(n.into(), d.into());
+    let ivs = [(qf(-1, 2), qf(-1, 4)), (qf(-1, 4), qf(-1, 16)), (qf(1, 4), qf(1, 2)), (qf(1, 16), qf(1, 4)), (qf(-1, 1), qf(-1, 2)), (qf(1, 2), qf(1, 1))];
+    for (a, b) in ivs {
+        for (c1, c2) in [(x(), x().neg()), (Poly::zero(), x()), (Poly::zero(), x().neg())] {
+            for g in [c1.clone(), c2.clone()] {
+                let pieces = vec![Fixed(g.clone()), Fixed(g.clone()), Choice(c1.clone(), c2.clone()), Fixed(g.clone()), Fixed(g.clone())];
+                if let Ok(fam) = k.verify_arbitrary(vec![a.clone(), b.clone()], pieces) {
+                    return Some(fam);
+                }
+            }
+        }
+    }
     None
 }
 

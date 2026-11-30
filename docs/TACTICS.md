@@ -44,7 +44,7 @@
 | 加法的関数を含む族 f(x) = A(x) + g(x)（A は任意の加法的関数） | verify_additive（A を有理数係数の和で展開して恒等式） | mark_additive（f − g が加法的） | verify_additive_rule, mark_additive_rule |
 | 条件つきの加法的な族（A(A(x)) = x の対合・A(A(x)) = A(x) の射影） | verify_additive_kind（A(A(u)) を u・A(u) に置き換えて展開） | mark_additive_constrained（加法性 + 条件） | additive_kinds_rule |
 | 有理数と無理数で式を変える族 f(x) = g₁(x)（x ∈ ℚ）、g₂(x)（x ∉ ℚ）（g₁ ≠ g₂ は x の有理数係数の多項式）。病的な解の存在の証明（特殊解決）に使う | verify_rational_split（rational.rs。各変数が有理数か無理数かで分け、f の引数が有理数かを「有理数だけの式は有理数」「無理数 u と有理数 r, s で r·u + s は r ≠ 0 なら無理数・r = 0 なら有理数（r が定数でなければ 2 通りに分ける）」「判定済みの引数 w と 0 でない有理数 c で c·w + s は w と同じ」で決め、決まらなければ 2 通りに分けて、各場合で左辺 − 右辺が恒等的に 0 か、r = 0 の 1 次の代入後に 0 か、判定が両立しないことを確かめる。D40） | なし（存在の証明だけ。complete / special と同時に成り立てば内部エラー） | rational_split_rule, tactic_rational_split_family, negative_rational_split_examples_are_genuine, negative_no_rational_split_for_rigid_equations |
-| 任意の区間をもつ族（区分的な族の一部の開区間で、f が任意の値・0 以上 / 以下の任意の値・各点で 2 つの式の一方）。病的な解の存在の証明（特殊解決）に使う | verify_arbitrary（区分的な族と同じ場合分けで、任意の区間での値 f(v) を引数ごとに独立な記号として恒等式を確かめる。0 以上 / 以下の記号の符号は区間の判定に使い、各点の選択は 2 通りに分けて同じ引数の選択をそろえる。D34） | なし（存在の証明だけ。解の集合を決めたと主張しない。complete / special と同時に成り立てば内部エラー） | arbitrary_family_verification, tactic_arbitrary_family, negative_no_arbitrary_family_for_rigid_equations, negative_arbitrary_family_examples_are_genuine |
+| 任意の区間をもつ族（区分的な族の一部の開区間で、f が任意の値・0 以上 / 以下の任意の値・各点で 2 つの式の一方）。病的な解の存在の証明（特殊解決）に使う | verify_arbitrary（区分的な族と同じ場合分けで、任意の区間での値 f(v) を引数ごとに独立な記号として恒等式を確かめる。0 以上 / 以下の記号の符号は区間の判定に使い、各点の選択は 2 通りに分けて同じ引数の選択をそろえる。D34。変数の符号の場合を区切り点でさらに分け、符号で決まらない所属は変数の区間の閉包での区間演算で決める。D41） | なし（存在の証明だけ。解の集合を決めたと主張しない。complete / special と同時に成り立てば内部エラー） | arbitrary_family_verification, tactic_arbitrary_family, negative_no_arbitrary_family_for_rigid_equations, negative_arbitrary_family_examples_are_genuine |
 
 まだ表現できない解の型（失敗の分析で見つかったもの）:
 - パラメータを含む区分的な族（x ≠ 0 で 0、x = 0 で任意の c）。試作したが不採用（D30）
@@ -178,6 +178,7 @@
 |---|---|---|---|
 | 有理数と無理数で式を変える族の候補 | 0, x, −x と見つけた解の式（パラメータに 0 と 1 を入れたもの）から異なる 2 つ g₁, g₂ を選び、「有理数で g₁、無理数で g₂」を verify_rational_split で確かめ、最初に通ったものを病的な解の存在（special_exist）として報告する。探索の終わりに毎回試す（解の集合を決めたのに通れば健全性の警告） | f の値と引数が有理数係数の 1 次式でだけ結ばれる型（f(2f(x)) = x + f(x) は有理数で x・無理数で −x/2、f(2x) = x + f(x) は有理数で x + 1・無理数で x、f(x + x f(y)) = f(x) + f(x) f(y) と f(f(x) + f(y)²) = f(x) + y f(y) は有理数で x・無理数で 0） | tactic_rational_split_family |
 | 任意の区間をもつ族の候補 | 区切り点 0 で、片側を g ∈ {x, −x, 0}、反対側を「任意の値・0 以上・0 以下・各点で x か −x・0 か x・0 か −x」とした 36 通りを verify_arbitrary で確かめ、最初に通ったものを病的な解の存在（special_exist）として報告する | f の引数がいつも 0 以上になる型（f(x² + f(y²)) = x² + y²、f(f(x) + f(y)²) = f(x) + f(y)²）、f の値が 2 乗や t·f(t) でだけ現れる型（f(x)² = x²、f(x f(x) + y f(y)) = x f(x) + y f(y)） | tactic_arbitrary_family |
+| 区間での各点の選択の候補 | 0 を含まない区間 (a, b)（±(1/2, 1/4)、±(1/4, 1/16)、±(1, 1/2)）の中で各点ごとに x・−x・0 のうち 2 つの一方を選び、外は固定の式とした族を verify_arbitrary で確かめる（区切り点 2 つ、D41） | 区間の中の x で x f(x) = −x² になっても引数が区間に戻らない型（FE-0347 f(x f(x) + f(y)²) = x f(x) + y²） | tactic_arbitrary_family_interval |
 
 ### 3.7 時間と幅
 - 反復拡幅: 探索幅 0.5 → 1 → 2 を時間の 25% / 35% / 残りで独立に解き直す。残り時間があれば幅を倍にして続ける（上限 16）

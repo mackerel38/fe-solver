@@ -563,6 +563,26 @@ fn rational_split_rule() {
     assert!(k.verify_rational_split(x(), f(x())).is_err());
 }
 
+#[test]
+fn arbitrary_family_interval_choice() {
+    use fe_kernel::ArbPiece::{Choice, Fixed, Free};
+    // f(x f(x) + 2 f(y)²) = x f(x) + 2y²（FE-0347 型の係数を変えた式）: (−1/2, −1/4) の中で各点ごとに x か −x、ほかは x。
+    // その区間の x では x f(x) = −x² > −1/4 なので、引数 x f(x) + 2y² はいつも区間の外（区間演算で示す）
+    let k = Kernel::new(f(x().mul(&f(x())).add(&f(y()).pow(2).scale(&q(2)))), x().mul(&f(x())).add(&y().pow(2).scale(&q(2)))).unwrap();
+    let br = vec![qf(-1, 2), qf(-1, 4)];
+    let fam = |mid: fe_kernel::ArbPiece| vec![Fixed(x()), Fixed(x()), mid, Fixed(x()), Fixed(x())];
+    assert!(k.verify_arbitrary(br.clone(), fam(Choice(x(), x().neg()))).is_ok());
+    // 区間を (−1, −1/2) にすると、x f(x) = −x² が (−1, −1/4) に入り、引数が区間に入りうるので示せない（実際に解でない:
+    // x = −3/4, f(x) = 3/4, y = 0 で f(−9/16) は x か −x で、左辺 ∓9/16 と右辺 −9/16 は −x を選ぶと食い違う）
+    let br2 = vec![qf(-1, 1), qf(-1, 2)];
+    assert!(k.verify_arbitrary(br2, fam(Choice(x(), x().neg()))).is_err());
+    // 区間の中を任意の値にすると解でない
+    assert!(k.verify_arbitrary(br.clone(), fam(Free)).is_err());
+    // 加法性 f(x + y) = f(x) + f(y) では区間での選択は解でない
+    let k5 = Kernel::new(f(x().add(&y())), f(x()).add(&f(y()))).unwrap();
+    assert!(k5.verify_arbitrary(br, fam(Choice(x(), x().neg()))).is_err());
+}
+
 trait IntoFixed {
     fn into_fixed(self) -> fe_kernel::ArbPiece;
 }
