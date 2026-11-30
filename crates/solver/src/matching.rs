@@ -75,8 +75,22 @@ pub fn is_perfect_square_mono(t: &Poly) -> Option<Poly> {
     Some(out)
 }
 
+thread_local! {
+    /// 照合 1 回（match_shifted）で使える再帰の手数の残り。積の単項式の照合は候補 × 深さで指数的に増えうるので上限を設ける
+    /// （照合は候補を作るだけなので、打ち切っても健全性には影響しない）
+    static STEPS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
 fn match_rec(p: &Poly, t: &Poly, s: &mut Vec<Option<Poly>>, depth: u32) -> bool {
     if depth > 12 {
+        return false;
+    }
+    let left = STEPS.with(|c| {
+        let v = c.get();
+        c.set(v.saturating_sub(1));
+        v
+    });
+    if left == 0 {
         return false;
     }
     let p2 = apply(p, s);
@@ -235,6 +249,7 @@ pub fn match_poly(pattern: &Poly, n: u32, target: &Poly) -> Option<Vec<Poly>> {
 
 /// 変数を Var(PAT + i) に移したパターンを照合する（規則ごとに移したものを持っておき、照合のたびに移さない）
 pub fn match_shifted(p: &Poly, n: u32, target: &Poly) -> Option<Vec<Poly>> {
+    STEPS.with(|c| c.set(2000));
     let mut s: Vec<Option<Poly>> = vec![None; n as usize];
     if !match_rec(p, target, &mut s, 0) {
         return None;
