@@ -104,6 +104,9 @@ pub struct BState {
     pub cinj_pairs: usize,
     /// この枝（と祖先）で行った規則の自己合成の回数（連鎖して増えすぎないように上限を設ける）
     pub selfc_count: usize,
+    /// 正規化で 0 = 0 に吸収された小さい閉じた等式（子の枝で新しい仮定のもとに加え直す。吸収に使った規則の情報は、
+    /// 内側の f(1) などが仮定で値に置き換わると、別の形で効くことがあるため）
+    pub absorbed: Vec<Fact>,
 }
 
 impl BState {
@@ -131,6 +134,7 @@ impl BState {
             in_trial: false,
             cinj_pairs: 0,
             selfc_count: 0,
+            absorbed: Vec::new(),
         }
     }
     /// 子の枝用の複製（キャッシュは引き継がない）
@@ -787,6 +791,7 @@ impl Engine {
     }
 
     fn add_fact_inner(&mut self, st: &mut BState, f: Fact) -> Res<Added> {
+        let orig = f;
         let f = self.canon_vars(st, f)?;
         let f = self.rewrite_clause(st, f)?;
         let f = self.canon_vars(st, f)?;
@@ -798,6 +803,16 @@ impl Engine {
             return Ok(Added::Contradiction(f));
         }
         if c.is_tautology() {
+            // 小さい閉じた等式が吸収されたら覚えておく（子の枝で加え直す）
+            let oc = self.clause(orig);
+            if oc.nvars() == 0 && oc.lits().len() == 1 && oc.lits()[0].rel() == Rel::Eq && oc.lits()[0].poly().has_f() {
+                if st.absorbed.len() < 200 && crate::order::poly_size(oc.lits()[0].poly()) <= 30 {
+                    let k = oc.lits()[0].poly().monic();
+                    if !st.absorbed.iter().any(|g| self.clause(*g).lits()[0].poly().monic() == k) {
+                        st.absorbed.push(orig);
+                    }
+                }
+            }
             return Ok(Added::Trivial);
         }
         let key = Self::clause_key(&c);

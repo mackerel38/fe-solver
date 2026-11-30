@@ -150,6 +150,17 @@ impl Searcher {
             if self.closed(st) {
                 return Ok(());
             }
+            // 親の枝で吸収された小さい閉じた等式を、この枝の仮定のもとで加え直す（子の枝の最初のラウンドだけ）
+            if st.b != fe_kernel::ROOT && !st.absorbed.is_empty() && std::env::var("FE_NO_ABSORB").is_err() && st.tried.insert(format!("absorb|{}", st.b.0)) {
+                for g in st.absorbed.clone() {
+                    if let crate::engine::Added::New(_) | crate::engine::Added::Contradiction(_) = self.e.add_fact(st, g)? {
+                        self.bump("absorb_new");
+                    }
+                    if self.closed(st) {
+                        return Ok(());
+                    }
+                }
+            }
             // 条件つきの事実を、条件が偽とわかっている点で例化する（安いので場合分けより先に）
             self.discharge_conditions(st)?;
             if self.closed(st) {
