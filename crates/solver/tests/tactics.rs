@@ -411,6 +411,22 @@ fn tactic_cond_injectivity_fixpoint() {
     check_families(eq, &l, &r, &out);
 }
 
+/// 平方完成の点への代入: x² の値域から「v ≥ 0 なら f(c·v + y f(y)) = …」と「t ≥ 0 なら f(t) = t」が出たとき、
+/// v := (y f(y) − 1/2)²/c で引数が y²f(y)² + 1/4 になり、y f(y) = y² が出る。条件つきの規則は右辺の小さいものを先に当てる
+/// （FE-0185 型 f(x² + y f(y)) = x² + y² の係数を変えた式。どちらもこの代入を使う）
+#[test]
+fn tactic_square_point_substitution() {
+    for eq in ["f(2*x^2 + y*f(y)) = 2*x^2 + y^2", "f(x^2 + 3*y*f(y)) = x^2 + 3*y^2"] {
+        let (l, r, out) = run(eq, 20);
+        assert_eq!(out.status, "complete", "{}", eq);
+        let got: Vec<String> = out.families.iter().map(|f| f.template().to_string()).collect();
+        assert_eq!(got, vec!["x".to_string()], "{}: 解の集合 {:?}", eq, got);
+        let used = out.stats.iter().any(|(k, v)| k == "square_point_subst" && *v > 0);
+        assert!(used, "{}: 平方完成の点への代入を使っていない", eq);
+        check_families(eq, &l, &r, &out);
+    }
+}
+
 /// 大きくとる代入（「x を十分大きくとる」議論）: x ≥ 0 で f(x) = x がわかったあと、x := 1 + (2y f(y))² を代入すると、
 /// x も f の引数 2x f(x) + 2y f(y) も平方和で正とわかり、条件つきの規則で書き換えて y f(y) = y² になる。
 /// 平方和の分解は w = y f(y) の 4 次式（単項式を 1 つの原子とみなし、最高次の平方の項を外して平方完成）。

@@ -1168,8 +1168,85 @@ impl Searcher {
     /// 書き換えは PosComb・Resolve を通る）。効く類: 半直線で解が決まったあと残りの半直線に広げる型。
     /// 例: f(x f(x) + y f(y)) = x² + f(y²) で x ≥ 0 なら f(x) = x のとき、x := 1 + (y f(y))² で
     /// f((1 + w²)² + w) = (1 + w²)² + w（w = y f(y)）となり y f(y) = y²
+    /// 平方完成の点への代入: 2 変数の条件つきの事実「−v > 0 ∨ f(c·v + A) − … = 0」（v ≥ 0 で成り立つ。c は正の定数、A は v を
+    /// 含まないもう一方の変数の式）に v := (A − 1/2)²/c を代入する。条件 v ≥ 0 は平方で、引数は c·v + A = A² + 1/4 > 0 になるので、
+    /// 「t ≥ 0 なら f(t) = g(t)」の条件つきの規則で書き換えられる（Instantiate。条件の除去は PosComb・Resolve）。
+    /// 例: f(x² + y f(y)) = x² + y² で、x² の値域から「v ≥ 0 なら f(v + y f(y)) = v + y²」と「t ≥ 0 なら f(t) = t」が出たとき、
+    /// v := (y f(y) − 1/2)² で y²f(y)² + 1/4 = (y f(y) − 1/2)² + y² となり y f(y) = y²
+    fn square_point_substitution(&mut self, st: &mut BState) -> Res<()> {
+        let half = Poly::constant(fe_kernel::poly::qf(1, 2));
+        let cands: Vec<Fact> = st.others.iter().copied().filter(|f| self.e.nvars(*f) == 2 && self.e.clause(*f).lits().len() == 2).collect();
+        let mut made = 0;
+        for f in cands {
+            if made >= self.scaled(4) || self.closed(st) {
+                return Ok(());
+            }
+            let c = self.e.clause(f).clone();
+            // 条件のリテラル −k·v > 0（k > 0）と、等式のリテラル
+            let mut var: Option<u32> = None;
+            let mut eq: Option<Poly> = None;
+            for l in c.lits() {
+                match l.rel() {
+                    Rel::Gt => {
+                        let p = l.poly();
+                        if let [(m, k)] = p.terms() {
+                            if let [(Atom::Var(v), 1)] = m.factors() {
+                                if *k < Q::zero() {
+                                    var = Some(*v);
+                                }
+                            }
+                        }
+                    }
+                    Rel::Eq => eq = Some(l.poly().clone()),
+                    _ => {}
+                }
+            }
+            let (Some(v), Some(e)) = (var, eq) else { continue };
+            let u = 1 - v;
+            // f の引数で c·v + A（c は正の定数、A は v を含まず u を含む）の形のもの
+            let mut targets: Vec<(Q, Poly)> = Vec::new();
+            e.visit_atoms(&mut |a| {
+                if let Atom::F(arg) = a {
+                    let cs = coeffs_in(arg, &Atom::Var(v));
+                    if cs.keys().max() == Some(&1) {
+                        if let (Some(k), Some(rest)) = (cs.get(&1).and_then(|p| p.as_const()), cs.get(&0)) {
+                            if k > Q::zero() && rest.vars().contains(&u) && !targets.iter().any(|(_, r)| r == rest) {
+                                targets.push((k, rest.clone()));
+                            }
+                        }
+                    }
+                }
+            });
+            for (k, a) in targets.into_iter().take(2) {
+                let key = format!("sqpt|{:?}|{:?}", f, a);
+                if !st.tried.insert(key) {
+                    continue;
+                }
+                let mut ren = vec![Poly::var(0), Poly::var(1)];
+                ren[u as usize] = Poly::var(0);
+                let a0 = a.subst_vars(&ren);
+                let val = a0.sub(&half).pow(2).scale(&(Q::one() / k));
+                if poly_size(&val) > 60 {
+                    continue;
+                }
+                let mut sub = vec![Poly::zero(), Poly::zero()];
+                sub[v as usize] = val;
+                sub[u as usize] = Poly::var(0);
+                let inst = self.e.k.instantiate(st.b, f, sub, 1)?;
+                self.bump("square_point_subst");
+                self.e.add_fact(st, inst)?;
+                made += 1;
+            }
+        }
+        Ok(())
+    }
+
     pub(crate) fn large_substitution(&mut self, st: &mut BState) -> Res<()> {
         if st.cond_rules.is_empty() || std::env::var("FE_NO_LARGE").is_ok() {
+            return Ok(());
+        }
+        self.square_point_substitution(st)?;
+        if self.closed(st) {
             return Ok(());
         }
         let mut facts: Vec<Fact> = st.units.iter().copied().filter(|f| self.e.nvars(*f) == 2).collect();
