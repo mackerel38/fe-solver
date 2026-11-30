@@ -37,7 +37,20 @@ impl Searcher {
             return Ok(false);
         }
         st.tried.insert("id_split".into());
-        let c = fe_kernel::Clause::new(1, vec![Lit::eq(Poly::f(x()).sub(&x()))]).map_err(|e| e.to_string())?;
+        // 分ける式: 枝で f(1) が 0 でも 1 でもない有理数 c とわかっていれば f(x) = c·x（f(1) = −1 の枝で f(x) = −x など）、
+        // そうでなければ f(x) = x
+        let mut g = x();
+        if std::env::var("FE_NO_IDSPLIT_C").is_err() {
+            let one = Atom::F(std::rc::Rc::new(Poly::one()));
+            if let Some((r, _)) = self.e.norm_atom(st, &one)? {
+                if let Some(c) = r.as_const() {
+                    if !c.is_zero() && !c.is_one() {
+                        g = x().scale(&c);
+                    }
+                }
+            }
+        }
+        let c = fe_kernel::Clause::new(1, vec![Lit::eq(Poly::f(x()).sub(&g))]).map_err(|e| e.to_string())?;
         let (c0, h0, c1, hs, _consts) = self.e.k.split_em(st.b, c)?;
         self.bump("id_split");
         let children = vec![(c0, h0), (c1, hs[0])];
