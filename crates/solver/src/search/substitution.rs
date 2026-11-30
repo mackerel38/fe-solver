@@ -931,66 +931,6 @@ impl Searcher {
     /// 規則の自己合成: 1 変数の規則 f(T(x)) = R(x)（T は f(x) を含む）に x := T(x) を代入し、内側の f(T(x)) だけを R(x) に
     /// 書き換える（外側から書き換えると 0 = 0 になるので、合同性で内側を明示的に置き換える）。
     /// 例: f(f(x) + c) = x + d から f(x + c + d) = f(x) + c + d（平行移動）。導出: 例化・合同性・一次結合。
-    /// 閉じた点での危険対: 1 変数の規則 r₁ の左辺に t ∈ {0, 1, −1} を入れた閉じた原子 a に、別の規則 r₂ も当たるなら、
-    /// 2 つの例 a − R₁ = 0、a − R₂ = 0 の差 R₂ − R₁ = 0 を加える（Instantiate, LinComb）。正規化は先に当たる規則だけを使うので、
-    /// 例えば f(f(0)·f(x)) → 2x f(0) と f(2x f(0)²) → 2f(0)² f(x) がどちらも f(f(0)²) に当たると、後者から出る
-    /// f(0)² f(1/2) = 0 が失われる（P(0, 0) の f(f(0)²) = 0 が前者で 0 = 0 に消えるため）。その差をここで取り戻す
-    pub(crate) fn closed_critical_pairs(&mut self, st: &mut BState) -> Res<()> {
-        if std::env::var("FE_NO_CPAIR").is_ok() {
-            return Ok(());
-        }
-        let rules: Vec<RwRule> = st.rules.iter().filter(|r| matches!(&r.lhs, Atom::F(_)) && poly_size(&r.rhs) <= 30).cloned().collect();
-        let mut made = 0;
-        for r1 in rules.iter().filter(|r| r.nvars == 1) {
-            for t in [0i64, 1, -1] {
-                if made >= self.scaled(6) || self.closed(st) {
-                    return Ok(());
-                }
-                let pt = vec![Poly::int(t)];
-                let a = match &r1.lhs {
-                    Atom::F(p) => Atom::F(std::rc::Rc::new(p.subst_vars(&pt))),
-                    _ => continue,
-                };
-                let rhs1 = r1.rhs.subst_vars(&pt);
-                for r2 in &rules {
-                    if r2.fact == r1.fact {
-                        continue;
-                    }
-                    let s2 = match crate::matching::match_atom_shifted(&r2.pat, r2.nvars, &a) {
-                        Some(s) => s,
-                        None => continue,
-                    };
-                    if s2.iter().any(|q| q.has_var()) {
-                        continue;
-                    }
-                    let rhs2 = r2.rhs.subst_vars(&s2);
-                    if rhs1 == rhs2 {
-                        continue;
-                    }
-                    let key = format!("cpair|{:?}|{}|{:?}", r1.fact, t, r2.fact);
-                    if !st.tried.insert(key) {
-                        continue;
-                    }
-                    let i1 = self.e.k.instantiate(st.b, r1.fact, pt.clone(), 0)?;
-                    let i2 = if r2.nvars == 0 { r2.fact } else { self.e.k.instantiate(st.b, r2.fact, s2.clone(), 0)? };
-                    let ap = Poly::from_atom(a.clone());
-                    let (k1, k2) = match (scale_ratio(&self.e.poly0(i1), &ap.sub(&rhs1)), scale_ratio(&self.e.poly0(i2), &ap.sub(&rhs2))) {
-                        (Some(k1), Some(k2)) => (k1, k2),
-                        _ => continue,
-                    };
-                    let d = self.e.k.lincomb(st.b, 0, vec![(Poly::constant(Q::one() / k1), i1, 0), (Poly::constant(-(Q::one() / k2)), i2, 0)])?;
-                    self.bump("closed_cpair");
-                    self.e.add_fact(st, d)?;
-                    made += 1;
-                    if self.closed(st) {
-                        return Ok(());
-                    }
-                }
-            }
-        }
-        Ok(())
-    }
-
     pub(crate) fn self_compose_rules(&mut self, st: &mut BState) -> Res<()> {
         let rules: Vec<RwRule> = st
             .rules

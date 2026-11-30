@@ -411,23 +411,6 @@ fn tactic_cond_injectivity_fixpoint() {
     check_families(eq, &l, &r, &out);
 }
 
-/// 閉じた点での危険対: f(f(0)·f(x)) → 3x f(0) と f(3x f(0)²) → 3f(0)² f(x) がどちらも f(f(0)²) に当たる。正規化では前者だけが
-/// 使われて P(0, 0) の f(f(0)²) = 0 が 0 = 0 に消えるので、2 つの書き換え先の差から f(0)² f(1/3) = 0 を取り戻す
-/// （FE-0742 型 f(x f(y) + f(x) f(y)) = 2y f(x) の係数を変えた式。この手法を切ると根の枝でこの事実が出ない）
-#[test]
-fn tactic_closed_critical_pair() {
-    let eq = "f(x*f(y) + f(x)*f(y)) = 3*y*f(x)";
-    let (_l, _r, out) = run(eq, 3);
-    let k = &out.kernel;
-    let target = Poly::f(Poly::zero()).pow(2).mul(&Poly::f(Poly::constant(fe_kernel::poly::qf(1, 3))));
-    let found = (0..k.num_facts()).filter_map(|i| k.fact_at(i)).any(|f| {
-        let c = k.clause(f);
-        k.fact(f).branch() == fe_kernel::ROOT && c.lits().len() == 1 && c.lits()[0].poly().monic() == target
-    });
-    assert!(found, "{}: 根の枝で f(0)² f(1/3) = 0 が導かれていない", eq);
-    assert!(out.stats.iter().any(|(k, v)| k == "closed_cpair" && *v > 0), "{}: 危険対を使っていない", eq);
-}
-
 /// 平方完成の点への代入: x² の値域から「v ≥ 0 なら f(c·v + y f(y)) = …」と「t ≥ 0 なら f(t) = t」が出たとき、
 /// v := (y f(y) − 1/2)²/c で引数が y²f(y)² + 1/4 になり、y f(y) = y² が出る。条件つきの規則は右辺の小さいものを先に当てる
 /// （FE-0185 型 f(x² + y f(y)) = x² + y² の係数を変えた式。どちらもこの代入を使う）

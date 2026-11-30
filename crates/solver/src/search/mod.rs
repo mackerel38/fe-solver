@@ -155,11 +155,6 @@ impl Searcher {
             if self.closed(st) {
                 return Ok(());
             }
-            // 閉じた点での危険対（2 つの規則が同じ閉じた原子に当たるときの差）
-            self.closed_critical_pairs(st)?;
-            if self.closed(st) {
-                return Ok(());
-            }
             // 大きくとる代入（条件つきの規則があるときだけ）
             self.large_substitution(st)?;
             if self.closed(st) {
@@ -215,11 +210,6 @@ impl Searcher {
                         break;
                     }
                 }
-            }
-            // 場合分けの前にも閉じた点での危険対を確かめる（このラウンドでできた規則どうしの重なり）
-            self.closed_critical_pairs(st)?;
-            if self.closed(st) {
-                return Ok(());
             }
             // f が式 T の値で 0 になる事実があれば、零点の補題（f(t) = 0 ⇒ t = 0 か、f(k) = 0 となる k ≠ 0 があるか）を
             // 閉じた選言の場合分けより先に試す（否定側は f(k·x) = 0 から x := x/k で閉じることが多い）
