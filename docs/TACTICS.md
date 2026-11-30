@@ -99,6 +99,12 @@
   効く類: 半直線で解が決まったあと、残りの半直線に広げる型。例: FE-0336 f(x f(x) + y f(y)) = x² + f(y²) で x ≥ 0 なら f(x) = x
   のとき、x := 1 + (y f(y))² で f((1 + w²)² + w) = (1 + w²)² + w（w = y f(y)）となり y f(y) = y²。FE_NO_LARGE で切れる
   （tactic_large_substitution）
+- 平方完成の点への代入（substitution.rs の square_point_substitution。大きくとる代入の一部）: 2 変数の条件つきの事実
+  「−v > 0 ∨ f(c·v + A) − … = 0」（c > 0、A はもう一方の変数の式）に v := (A − 1/2)²/c を代入する。条件 v ≥ 0 は平方、引数は
+  A² + 1/4 > 0 になり、「t ≥ 0 なら f(t) = g(t)」で書き換えられる（Instantiate, PosComb, Resolve）。効く類: f(c·x² + y f(y)) = c·x² + y²
+  の型（FE-0185 型）（tactic_square_point_substitution）
+- 条件つきの規則の当て方（engine.rs の apply_cond_rules）: 当てはまる規則のうち、例化した右辺が小さいものから試す（照合が積の
+  単項式を扱うようになって、f(y f(y) + x) → y² + x のような元の方程式に戻るだけの規則が f(x) → x より先に当たるようになったため）
 - 平方和の分解（pos.rs の sos。候補を作るだけで、事実は検証核の PosComb が作る）: 各原子について 2 次の平方完成に加えて、
   定数でない項がすべてある単項式 M（原子 2 つ以上の積）のべきなら M を 1 つの原子とみなし、次数最大の「正の係数 × 平方の
   単項式」の項は平方として外して残りを分解する（例: (1 + y²f(y)²)² + y f(y) = w⁴ + 2w² + w + 1）（sos_monomial_base_and_top_square）

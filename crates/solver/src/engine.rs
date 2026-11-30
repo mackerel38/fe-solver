@@ -386,7 +386,17 @@ impl Engine {
 
     /// 条件付き規則を原子 a に適用する。条件の否定を平方和で示せたときだけ、単位等式「a − rhs = 0」を作る。
     fn apply_cond_rules(&mut self, st: &mut BState, a: &Atom, n: u32) -> Res<Option<(Fact, Poly)>> {
-        for cr in st.cond_rules.clone() {
+        // 当てはまる規則のうち、右辺が小さいものから試す（照合が強くなって、一般的な規則 f(x) → x（x ≥ 0）より先に
+        // f(y f(y) + x) → y² + x のような元の方程式に戻るだけの規則が当たり、書き換えが進まなくなるのを防ぐ）
+        let mut order: Vec<(u32, usize)> = Vec::new();
+        for (i, cr) in st.cond_rules.iter().enumerate() {
+            if let Some(s) = match_atom_shifted(&cr.pat, cr.nvars, a) {
+                order.push((crate::order::poly_size(&cr.rhs.subst_vars(&s)), i));
+            }
+        }
+        order.sort();
+        let rules: Vec<CondRule> = order.into_iter().map(|(_, i)| st.cond_rules[i].clone()).collect();
+        for cr in rules {
             let s = match match_atom_shifted(&cr.pat, cr.nvars, a) {
                 Some(s) => s,
                 None => continue,
