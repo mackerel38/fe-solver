@@ -939,11 +939,11 @@ impl Searcher {
         if std::env::var("FE_NO_CPAIR").is_ok() {
             return Ok(());
         }
-        let rules: Vec<RwRule> = st.rules.iter().filter(|r| matches!(&r.lhs, Atom::F(_)) && poly_size(&r.rhs) <= 30).cloned().collect();
+        let rules: Vec<RwRule> = st.rules.iter().filter(|r| matches!(&r.lhs, Atom::F(_)) && poly_size(&r.rhs) <= 60).cloned().collect();
         let mut made = 0;
         for r1 in rules.iter().filter(|r| r.nvars == 1) {
             for t in [0i64, 1, -1] {
-                if made >= self.scaled(6) || self.closed(st) {
+                if made >= self.scaled(16) || self.closed(st) {
                     return Ok(());
                 }
                 let pt = vec![Poly::int(t)];
