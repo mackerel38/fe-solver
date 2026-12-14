@@ -68,6 +68,10 @@ pub enum Rule {
     CauchyBounded { additive: Fact, bound: Fact },
     AffineXY { premise: Fact },
     AffineFF { premise: Fact },
+    AffineSquareShift { premise: Fact },
+    AffineGraph { premise: Fact },
+    AffineProduct { premise: Fact },
+    AffineOrbit { premise: Fact },
     AdditiveSquare { add: Fact, sq: Fact },
     ImportLemma { premise: Fact, lemma: std::rc::Rc<Kernel> },
 }
@@ -214,6 +218,32 @@ pub enum AddKind {
     Free,
     Involution,
     Projection,
+    /// 存在証明専用：a x + b P(x)、P: R→Q は Q 線形、P(1)=c。
+    RankOne { a: i8, b: i8, c: i8 },
+}
+
+/// 変換後に残る F は全て P の値であり有理数。各単項式を r·u に分け
+/// （r は係数と P 値の積、u は変数だけの積）、P(ru)=rP(u)、P(1)=c。
+/// 異なる P(u) は自由な記号とみなすので恒等的一致のみが十分条件。
+/// 1 と √2 を含むハメル基底で P(1)=c, P(√2)=1、他は 0 とすれば
+/// 非実線形な P が存在し、b≠0 なら a id+bP も非実線形となる。
+pub fn expand_rank_one(p: &Poly, a: i8, b: i8, c: i8) -> Poly {
+    p.transform(&mut |atom| {
+        let Atom::F(t) = atom else { return Poly::from_atom(atom) };
+        let mut result = t.mul(&Poly::int(a.into()));
+        for (m, coeff) in t.terms() {
+            let mut scalar = Poly::constant(coeff.clone()).mul(&Poly::int(b.into()));
+            let mut u = Poly::one();
+            for (z, n) in m.factors() {
+                let v = Poly::from_atom(z.clone()).pow(*n);
+                if matches!(z, Atom::F(_)) { scalar = scalar.mul(&v); }
+                else { u = u.mul(&v); }
+            }
+            let image = if u == Poly::one() { Poly::int(c.into()) } else { Poly::f(u) };
+            result = result.add(&scalar.mul(&image));
+        }
+        result
+    })
 }
 
 impl AddFamily {
@@ -828,6 +858,338 @@ impl Kernel {
         Ok(self.push(out, target, Rule::AffineFF { premise }))
     }
 
+    /// f(a f(x)+b B(y)+c)=d x+e D(y)+h (a,b,d,e は非零有理数、c,h は閉じた式)。
+    /// B,D は y², f(y)², y f(y), f(y²) のいずれか。少なくとも一方は最初の二つ。
+    /// f(y²) の相手は f(y)² に限る。x,y の交換も許す。
+    ///
+    /// y を固定すれば右辺の全射性と x の分離から f は全単射。y を変えると
+    /// グラフは (b ΔB, e ΔD) で平行移動不変（a f(x) が全実数を走る）。
+    /// 平方側の差は全実数を走るので f または逆関数の増分が始点によらず、
+    /// F=f-f(0) は加法的な全単射。x 方向の差より F∘F=(d/a)id。
+    /// y,-y の和から y=0 の二倍を引くと F(B₂)=k D₂ (k=e/b)。
+    /// B₂,D₂ は上の四種類の f を F に替えた式。
+    /// ・ともに平方なら F は非負半直線上で符号が一定なので連続、従って線形。
+    /// ・F(y²) と F(y)² の組なら F∘F または単射性で F(y)²=定数·y²。
+    ///   加法性により y+1 と比べれば F(y)=F(1)y。
+    /// ・混合項なら必要に応じて両辺に F を作用させ、z=y または F(y) として
+    ///   F(z²)=r z F(z) (r≠0)。z=1 と単射性から r=1、z+1 との比較で線形。
+    pub fn affine_square_shift(&mut self, target: BranchId, premise: Fact) -> R<Fact> {
+        self.check_branch(target)?;
+        let c = self.premise(premise, target)?;
+        if c.nvars() != 2 || c.lits().len() != 1 || c.lits()[0].rel() != Rel::Eq
+            || !Self::square_shift_form(c.lits()[0].poly())
+        {
+            return Err("平方を含む全単射型の平行移動でない".into());
+        }
+        let x = Poly::var(0);
+        let f0 = Poly::f(Poly::zero());
+        let slope = Poly::f(Poly::one()).sub(&f0);
+        let eq = Poly::f(x.clone()).sub(&slope.mul(&x)).sub(&f0);
+        let out = Clause::new(1, vec![Lit::eq(eq)])?;
+        Ok(self.push(out, target, Rule::AffineSquareShift { premise }))
+    }
+
+    /// 乗積による再変数化。x≠0 のとき t=xy は全実数を走る。a,b は非零有理数。
+    /// (1) f(a f(t)+G(x))=b t+H(x) が AffineSquareShift の型なら同じ結論。
+    /// x=0 が使えない点に注意。f は x=1 で全単射。x², f(x)² の値域は
+    /// 半直線から高々一点を除いたものなので差は依然全実数。F=f−f(0) は加法的。
+    /// x と −x の和から定数部分を取り除くには、0 の代わりに 2x と −2x の和から
+    /// x と −x の和を引く（2次部分の6倍）。以後は同じで、0 では2次式は自明。
+    /// (2) f(a f(t)+G(x))=b y f(x)+H(x)。x=0 により f(0)=0。
+    /// 非零関数なら f(x)≠0 の点で全単射。s=a f(t) とすると
+    /// f(s+G(x))=b f(x)/x · f⁻¹(s/a)+H(x)。x と 1 を比べれば
+    /// f(u+δ)=r f(u)+k、r=f(x)/(x f(1))。r≠1 なら右辺のアフィン写像の
+    /// 不動点を全射性で実現し、単射性より δ=0。その場合も全射性から r=1 で矛盾。
+    /// (3) f(a t+c x²+C)=b f(t)+d D(x)+H、D=x², f(x)², x f(x)。
+    /// x² の差より F は加法的。正負と2倍を比較して cF(x²)=d D₂(x)。
+    /// 平方なら半直線上で符号一定。混合なら x+1 と比べ
+    /// (2c−d)F(x)=d xF(1) を得るので 2c=d の場合は拒否（導分の可能性）。
+    pub fn affine_product(&mut self, target: BranchId, premise: Fact) -> R<Fact> {
+        self.check_branch(target)?;
+        let c = self.premise(premise, target)?;
+        if c.nvars() != 2 || c.lits().len() != 1 || c.lits()[0].rel() != Rel::Eq
+            || !Self::product_form(c.lits()[0].poly())
+        {
+            return Err("乗積を独立変数に移せる型でない".into());
+        }
+        let x = Poly::var(0);
+        let f0 = Poly::f(Poly::zero());
+        let slope = Poly::f(Poly::one()).sub(&f0);
+        let eq = Poly::f(x.clone()).sub(&slope.mul(&x)).sub(&f0);
+        let out = Clause::new(1, vec![Lit::eq(eq)])?;
+        Ok(self.push(out, target, Rule::AffineProduct { premise }))
+    }
+
+    fn product_form(p: &Poly) -> bool {
+        // 単項式 w を丸ごと取り除いた残りが y を含まないことを検査。
+        let split = |q: &Poly, w: &Poly, j: u32| {
+            let coef = q.terms().iter().find(|(m, _)| *m == w.terms()[0].0)?.1.clone();
+            let rest = q.sub(&w.scale(&coef));
+            (!rest.vars().contains(&j)).then_some((coef, rest))
+        };
+        for (m, lam) in p.terms() {
+            let [(Atom::F(arg), 1)] = m.factors() else { continue };
+            if arg.vars().len() != 2 { continue; }
+            let rhs = Poly::f((**arg).clone()).sub(&p.scale(&(Q::one() / lam)));
+            for (i, j) in [(0, 1), (1, 0)] {
+                let (x, y) = (Poly::var(i), Poly::var(j));
+                let xy = x.mul(&y);
+                let fxy = Poly::f(xy.clone());
+                let fx = Poly::f(x.clone());
+                if let Some((a, g)) = split(arg, &fxy, j) {
+                    if split(&rhs, &fx.mul(&y), j).is_some() { return true; }
+                    if let Some((b, h)) = split(&rhs, &xy, j) {
+                        let lhs = Poly::f(Poly::f(y.clone()).scale(&a).add(&g));
+                        if Self::square_shift_form(&lhs.sub(&y.scale(&b)).sub(&h)) { return true; }
+                    }
+                }
+                if let (Some((_, g)), Some((_, h))) = (split(arg, &xy, j), split(&rhs, &fxy, j)) {
+                    let Some((c, _)) = split(&g, &x.pow(2), i) else { continue };
+                    if split(&h, &x.pow(2), i).is_some() || split(&h, &fx.pow(2), i).is_some() {
+                        return true;
+                    }
+                    if let Some((d, _)) = split(&h, &x.mul(&fx), i) {
+                        if &c + &c != d { return true; }
+                    }
+                }
+            }
+        }
+        false
+    }
+
+    /// 二次のグラフ平行移動。f(V(x)+B(y,f(y)))=W(x)+D(y,f(y))。
+    /// B,D は有理係数二次形式、V は全射、または以下の半直線の場合。
+    /// V が全射なら Q=(B,D), v=(y,f(y)), v₀=(0,f(0)) として、y=0 と比較すると
+    /// Q(v)−Q(v₀) はグラフの平行移動群 Γ に入る。
+    /// w∈Γ とグラフ上の v について Q(v+w)−Q(v−w)=T_v w∈Γ。
+    /// T_v=v₁ A+v₂ B' は極化の行列。グラフが原点を通る直線でなければ
+    /// 独立な u,v がある。C=[A,B'] とし det C≠0 を要求する。
+    /// [T_u,T_v]=det(u,v) C。さらに tr(T_z) が非零定数×z₁（D が y² の非零倍または全単射型なら z₂ も可：f 全射）の場合に限定する。
+    /// C は T_z の無跡部分と反交換する（2×2 無跡行列の反交換子は積の跡×I、
+    /// tr(C T_z)=0）。従って E=[T_u,T_v] に対して
+    /// E T_z E + E² T_z = −det(E) tr(T_z) I。これで全実数倍が得られる。
+    /// Γ≠0：Q がグラフ上で一定なら、零ベクトル以外の定値の場合、B,D の非自明な
+    /// 線形結合が全点で零。有限個の方向に限られ、各方向で一定の非零値を取る点は
+    /// 高々2個。B,D が比例なら両行列の像は同じ直線なので det C=0。
+    /// Q が恒等的に零となる可能性は、B,D の一つが純粋な平方である条件で除く
+    /// （f(y)² なら f≡0）。よって Γ は全実数倍に閉じ、非零移動1つで f はアフィン。
+    ///
+    /// V=a x², B=b y f(y), D=d y² の場合。a,b,d≠0。B/a が下に非有界なら
+    /// t=V(x) の半直線上の移動 f(t+B(y))=f(t)+D(y) を B(z) でずらせば全域に及ぶ。
+    /// ただしこの型の T は跡が f(y) 倍なので、D の差が全実数を走り f 全射となる
+    /// ことを使う。B/a が下に有界なら b f(a s) は s≥1 で下に有界。
+    /// 半直線上で二つの移動の傾きが異なると、正向きに片方・逆向きに他方を
+    /// 交互に使い入力を有限区間に保ちながら出力を下方へ発散させられ矛盾。
+    /// よって B(y) と D(y) は比例し y≠0 で f(y)=k y。x=0 で y を動かせば
+    /// f(0)=0。全域移動の場合もこの結論（アフィン性）で十分。
+    ///
+    /// V=a f(x)+定数, W=c x+定数（a,c≠0 なので f 全単射）で B=b y f(y),D=d y f(y)
+    /// の場合は別の十分条件。H={h:∀t f(t+h)=f(t)+r h}, r=d/b とすると
+    /// b y f(y)∈H。h∈H に対し y±h で差をとり、M={s:sH⊆H} は
+    /// 2b(ry+f(y)) を含む。y を y+h に替えて引けば 4d h∈M。
+    /// z=2d y は z²−2b(ry+f(y))z+4d b y f(y)=0、従って全実数は M 上整かつ
+    /// 次数2以下。M は体（非零元の逆数の整方程式から従う）。M にない z があれば
+    /// 平方完成で u>0, u∉M, u²∈M がある。√u も次数2以下だから M(√u)=M(u)。
+    /// u↦−u の共役により負の実数がこの実体内で平方となり矛盾。よって M=R。
+    /// H は非零なので全実数。係数の有理性以外に連続性や可測性は仮定しない。
+    pub fn affine_orbit(&mut self, target: BranchId, premise: Fact) -> R<Fact> {
+        self.check_branch(target)?;
+        let c = self.premise(premise, target)?;
+        if c.nvars() != 2 || c.lits().len() != 1 || c.lits()[0].rel() != Rel::Eq
+            || !Self::orbit_form(c.lits()[0].poly())
+        {
+            return Err("二次平行移動の十分条件を満たさない".into());
+        }
+        let x = Poly::var(0);
+        let f0 = Poly::f(Poly::zero());
+        let slope = Poly::f(Poly::one()).sub(&f0);
+        let eq = Poly::f(x.clone()).sub(&slope.mul(&x)).sub(&f0);
+        let out = Clause::new(1, vec![Lit::eq(eq)])?;
+        Ok(self.push(out, target, Rule::AffineOrbit { premise }))
+    }
+
+    fn orbit_form(p: &Poly) -> bool {
+        // y を含む項を余さず抽出し、残りには y を許さない。
+        let split = |q: &Poly, y: &Poly, j: u32| {
+            let fy = Poly::f(y.clone());
+            let mut rest = q.clone();
+            let co = [y.pow(2), y.mul(&fy), fy.pow(2)].map(|w| {
+                let r = q.terms().iter().find(|(m,_)| *m == w.terms()[0].0)
+                    .map_or_else(Q::zero, |(_,v)| v.clone());
+                rest = rest.sub(&w.scale(&r));
+                r
+            });
+            (!rest.vars().contains(&j)).then_some((co, rest))
+        };
+        let linear = |q: &Poly, w: &Poly| {
+            let mut it = q.terms().iter().filter(|(m,_)| m.factors().iter().any(|(a,_)| a.has_var()));
+            it.next().is_some_and(|(m,_)| *m == w.terms()[0].0) && it.next().is_none()
+        };
+        for (m, lam) in p.terms() {
+            let [(Atom::F(arg), 1)] = m.factors() else { continue };
+            if arg.vars().len() != 2 { continue; }
+            let rhs = Poly::f((**arg).clone()).sub(&p.scale(&(Q::one() / lam)));
+            for (i,j) in [(0,1),(1,0)] {
+                let (x,y) = (Poly::var(i),Poly::var(j));
+                let Some(([a,b,c],v)) = split(arg,&y,j) else { continue };
+                let Some(([d,e,g],w)) = split(&rhs,&y,j) else { continue };
+                let mix = a.is_zero() && !b.is_zero() && c.is_zero();
+                let sq = !d.is_zero() && e.is_zero() && g.is_zero();
+                if mix && sq && v.monic() == x.pow(2) { return true; }
+                let bij = linear(&v,&Poly::f(x.clone())) && linear(&w,&x);
+                if bij && mix && d.is_zero() && !e.is_zero() && g.is_zero() { return true; }
+                if !bij && !linear(&v,&x) { continue; }
+                let square = |l:&Q,m:&Q,n:&Q| m.is_zero() && (l.is_zero() != n.is_zero());
+                if !square(&a,&b,&c) && !square(&d,&e,&g) { continue; }
+                // 極化行列 A=[[2a,b],[2d,e]], B'=[[b,2c],[e,2g]]（共通因子2を省略）。
+                let aa = &a+&a;
+                let cc = &c+&c;
+                let dd = &d+&d;
+                let gg = &g+&g;
+                let tx = &aa+&e;
+                let ty = &b+&gg;
+                if !((!tx.is_zero() && ty.is_zero()) || (tx.is_zero() && !ty.is_zero() && (sq || bij))) {
+                    continue;
+                }
+                let h = &b*&e-&cc*&dd;
+                let k = &cc*(&aa-&e)+&b*(&gg-&b);
+                let l = &dd*(&b-&gg)+&e*(&e-&aa);
+                if !(&h*&h+k*l).is_zero() { return true; }
+            }
+        }
+        false
+    }
+
+    fn square_shift_form(p: &Poly) -> bool {
+        // 正規形では各項の係数は非零有理数。閉じた加数以外は正確に
+        // 指定の二つの単項式だけを許す（別の因子や変数を含む項は拒否）。
+        #[derive(Clone, Copy, PartialEq)]
+        enum Shape { Square, ImageSquare, Mixed, OfSquare }
+        use Shape::*;
+        let shape = |p: &Poly, first: &Poly, v: &Poly| {
+            let mut terms = p.terms().iter().filter(|(m, _)| m.factors().iter().any(|(a, _)| a.has_var()));
+            let m = &terms.next()?.0;
+            let n = &terms.next()?.0;
+            if terms.next().is_some() { return None; }
+            let main = &first.terms()[0].0;
+            let other = if m == main { n } else if n == main { m } else { return None };
+            let fv = Poly::f(v.clone());
+            for (kind, expr) in [(Square, v.pow(2)), (ImageSquare, fv.pow(2)),
+                                 (Mixed, v.mul(&fv)), (OfSquare, Poly::f(v.pow(2)))] {
+                if *other == expr.terms()[0].0 { return Some(kind); }
+            }
+            None
+        };
+        for (m, _) in p.terms() {
+            let [(Atom::F(arg), 1)] = m.factors() else { continue };
+            if arg.vars().len() != 2 { continue; }
+            let rest = Poly::from_terms(p.terms().iter().filter(|(n, _)| n != m).cloned().collect());
+            for (x, y) in [(Poly::var(0), Poly::var(1)), (Poly::var(1), Poly::var(0))] {
+                let Some(a) = shape(arg, &Poly::f(x.clone()), &y) else { continue };
+                let Some(b) = shape(&rest, &x, &y) else { continue };
+                if matches!((a, b),
+                    (Square | ImageSquare, Square | ImageSquare | Mixed) |
+                    (Mixed, Square | ImageSquare) | (OfSquare, ImageSquare) | (ImageSquare, OfSquare))
+                {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    /// グラフのアフィン対称性。前提は
+    /// f(a X(x) Y(y)+G(x))=b U(x) V(y)+H(x)。a,b は非零有理数。
+    /// (Y,V)=(y,f(y)) または (f(y),y)、(X,U)=(x,x),(x,f(x)),(f(x),x)。
+    /// 定数解は自明。非定数なら各 x で aX と bU は同時に零か同時に非零。
+    /// （逆向き Y=f(y) では、U が非零になる x があるため f はまず全単射。）
+    /// よって X≠U なら f(x)=0 ⇔ x=0。
+    ///
+    /// 順向きは (t,z)↦(aXt+G,bUz+H) が x≠0 で f のグラフをそれ自身に全単射に写す。
+    /// 逆向きは t,z の交換の後で同じ写像を行う。後者では x=1 の写像の逆を先に
+    /// 合成して交換を消す。すると両軸の倍率は X/X(1), U/U(1)、切片はそれぞれ
+    /// G−X G(1)/X(1), H−U H(1)/U(1) になる。
+    ///
+    /// X=U=x で順向き a=b、または逆向きなら両倍率が同じで全非零実数を走る。
+    /// この場合は AffineXY の補題そのもの（切片は任意の関数でよい）。
+    /// 混合型では x 倍率側の切片 J（元の G または H）にだけ追加条件を課す:
+    /// x≠0 で零にならない単項式を要求する。順向きではこの軸に倍率 1 の非自明な
+    /// 平行移動と倍率 2 を選ぶと交換子はこの軸で非零のグラフ平行移動 (h,k)。
+    /// 出力軸で k≠0 の場合は共役で任意の出力移動を作れ、f は全射になる。
+    ///
+    /// 逆向きでは非零のグラフ平行移動がないと仮定する。座標を交換しないすべての
+    /// 軸別アフィン自己同型は可換（交換子は平行移動）。正規化した x=2 の写像は
+    /// 両倍率が 1 と異なる（f は全単射）ので平面内に唯一の不動点 P をもつ。入力側
+    /// 不動点の像を取れば P はグラフ上。可換性より P は交換なしの群の唯一の共通不動点。
+    /// 元の座標交換つき写像もこの群を共役で保つので P を固定する。P が原点なら
+    /// J(1)=0。それ以外では f(0)=0 と全単射性から両成分とも非零で、J(x)=P_i−c x P_j
+    /// （c は対応する非零係数）はある非零 x で零。いずれも矛盾。従って非零の移動がある。
+    /// 逆向きではこの移動を正規化した写像で共役する。順逆とも入力倍率は全非零実数を走り、
+    /// いずれも h≠0（関数のグラフ）。共役で全入力移動が得られ、F=f−f(0) は加法的。
+    /// 各入力倍率 r に対し出力倍率 s があり F(rt)=s F(t)。F(1)=0 なら F≡0 となるため、
+    /// F/F(1) は加法的かつ乗法的で 1 を固定。平方を非負に写し単調、有理数の稠密性から恒等。
+    pub fn affine_graph(&mut self, target: BranchId, premise: Fact) -> R<Fact> {
+        self.check_branch(target)?;
+        let c = self.premise(premise, target)?;
+        if c.nvars() != 2 || c.lits().len() != 1 || c.lits()[0].rel() != Rel::Eq
+            || !Self::graph_form(c.lits()[0].poly())
+        {
+            return Err("グラフの倍率または平行移動の条件を満たさない".into());
+        }
+        let x = Poly::var(0);
+        let f0 = Poly::f(Poly::zero());
+        let slope = Poly::f(Poly::one()).sub(&f0);
+        let eq = Poly::f(x.clone()).sub(&slope.mul(&x)).sub(&f0);
+        let out = Clause::new(1, vec![Lit::eq(eq)])?;
+        Ok(self.push(out, target, Rule::AffineGraph { premise }))
+    }
+
+    fn graph_form(p: &Poly) -> bool {
+        // y に依存する部分全体が、非零定数倍の xy, x f(y), f(x)y, f(x)f(y) のいずれか。
+        let part = |q: &Poly, x: &Poly, y: &Poly, j: u32| {
+            let mut terms = q.terms().iter().filter(|(m, _)| {
+                m.factors().iter().any(|(a, _)| Poly::from_atom(a.clone()).vars().contains(&j))
+            });
+            let (m, coeff) = terms.next()?;
+            if terms.next().is_some() { return None; }
+            for (ix, u) in [(false, x.clone()), (true, Poly::f(x.clone()))] {
+                for (iy, v) in [(false, y.clone()), (true, Poly::f(y.clone()))] {
+                    let uv = u.mul(&v);
+                    if *m == uv.terms()[0].0 {
+                        return Some((ix, iy, coeff.clone(), q.sub(&uv.scale(coeff))));
+                    }
+                }
+            }
+            None
+        };
+        for (m, lam) in p.terms() {
+            let [(Atom::F(arg), 1)] = m.factors() else { continue };
+            if arg.vars().len() != 2 { continue; }
+            let rhs = Poly::f((**arg).clone()).sub(&p.scale(&(Q::one() / lam)));
+            for (i, j) in [(0, 1), (1, 0)] {
+                let (x, y) = (Poly::var(i), Poly::var(j));
+                let Some((fx, rev, a, g)) = part(arg, &x, &y, j) else { continue };
+                let Some((fu, fv, b, h)) = part(&rhs, &x, &y, j) else { continue };
+                if rev == fv { continue; }
+                if fx == fu {
+                    if !fx && (rev || a == b) { return true; }
+                    continue;
+                }
+                let shift = if fx { h } else { g };
+                let [(mon, _)] = shift.terms() else { continue };
+                let f = Poly::f(x.clone());
+                let sq = Poly::f(x.pow(2));
+                // 非零点では x, f(x), f(x²) はいずれも非零。非零定数も許す。
+                if mon.factors().iter().all(|(atom, _)| {
+                    let t = Poly::from_atom(atom.clone());
+                    t == x || t == f || t == sq
+                }) { return true; }
+            }
+        }
+        false
+    }
+
+
     /// 規則 AdditiveSquare（0 以上で加法的で f(x²) = x·f(x) なら 1 次関数）:
     /// 前提 add が単位等式「∀x,y. λ(f(x² + y²) − f(x²) − f(y²)) = 0」、前提 sq が単位等式「∀x. μ(f(x²) − x·f(x)) = 0」
     /// （λ, μ は 0 でない有理数）なら「∀x. f(x) − f(1)·x = 0」。
@@ -1407,8 +1769,12 @@ impl Kernel {
         if self.lhs.has_inv() || self.rhs.has_inv() {
             return Err("逆数を含む方程式は扱わない".into());
         }
-        let lhs = apply(&self.lhs);
-        let rhs = apply(&self.rhs);
+        let (lhs, rhs) = if let AddKind::RankOne { a, b, c } = kind {
+            if b == 0 { return Err("有理数値の項が消えている".into()); }
+            (expand_rank_one(&self.lhs, a, b, c), expand_rank_one(&self.rhs, a, b, c))
+        } else {
+            (apply(&self.lhs), apply(&self.rhs))
+        };
         if !lhs.sub(&rhs).is_zero() {
             return Err("任意の加法的関数については方程式を恒等的には満たさない".into());
         }
@@ -1433,6 +1799,7 @@ impl Kernel {
         let x = Poly::var(0);
         let ffx = Poly::f(Poly::f(x.clone()));
         let want = match fam.kind {
+            AddKind::RankOne { .. } => return Err("有理数値の族は存在証明専用".into()),
             AddKind::Free => return Err("条件のない族は mark_additive を使う".into()),
             AddKind::Involution => Clause::new(1, vec![Lit::eq(ffx.sub(&x))])?,
             AddKind::Projection => Clause::new(1, vec![Lit::eq(ffx.sub(&Poly::f(x)))])?,

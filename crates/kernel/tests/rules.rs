@@ -906,3 +906,171 @@ fn additive_square_rule() {
     let other = k.instantiate(ROOT, ax, vec![x(), x()], 2).unwrap();
     assert!(k.additive_square(ROOT, other, sq).is_err(), "加法性の形でない");
 }
+
+#[test]
+fn exact_substitution_integer_fraction_and_collision() {
+    let big = c(1234567).pow(9);
+    let a = x().add(&y().scale(&qf(-3, 7)));
+    let p = a.pow(2).add(&f(a.clone())).sub(&Poly::inv(a));
+    let b = big.add(&x());
+    let v = b.scale(&qf(4, 7));
+    assert_eq!(p.subst_vars(&[b.clone(), b]), v.mul(&v).add(&f(v.clone())).sub(&Poly::inv(v)));
+    assert_eq!(p.subst_vars(&[c(3), c(7)]), f(c(0)).sub(&Poly::inv(c(0))));
+    assert_eq!(x().pow(0), c(1));
+    assert_eq!(x().pow(1), x());
+    assert_eq!(big.scale(&q(-2)).add(&big), big.neg());
+}
+
+#[test]
+fn square_shift_checks_the_whole_premise() {
+    let check = |a: Poly, b: Poly, ok: bool| {
+        let mut k = Kernel::new(a, b).unwrap();
+        let ax = k.axiom();
+        let got = k.affine_square_shift(ROOT, ax);
+        assert_eq!(got.is_ok(), ok);
+        if let Ok(fact) = got {
+            let p = f(x()).sub(&f(c(1)).sub(&f(c(0))).mul(&x())).sub(&f(c(0)));
+            assert_eq!(*k.clause(fact), cl(1, vec![Lit::eq(p)]));
+        }
+        let mut unrelated = k_simple();
+        assert!(unrelated.affine_square_shift(ROOT, ax).is_err());
+    };
+    let sq = y().pow(2);
+    let fs = f(y()).pow(2);
+    let mix = y().mul(&f(y()));
+    let left = |b: Poly| f(f(x()).scale(&qf(-2, 3)).add(&b).add(&c(4)));
+    let right = |d: Poly| x().scale(&q(3)).sub(&d).add(&f(c(0)));
+    for a in [sq.clone(), fs.clone(), mix.clone(), f(sq.clone())] {
+        check(left(a.clone()), right(fs.clone()), true);
+        check(left(fs.clone()), right(a), true);
+    }
+    check(left(sq.clone()), right(mix.clone()), true);
+    check(left(mix.clone()), right(mix), false);
+    // A(A(x)+y²)=x+A(y²) は非線形な加法的対合 A でも成立する。
+    check(left(sq.clone()), right(f(sq.clone())), false);
+    check(left(f(sq.clone())), right(sq.clone()), false);
+    check(left(sq.clone()), right(fs.clone()).add(&x().mul(&y())), false);
+    check(left(sq.clone()), fs.clone(), false);
+    check(left(sq.clone().add(&f(x().mul(&y())))), right(fs.clone()), false);
+    check(f(sq), right(fs), false);
+}
+
+#[test]
+fn affine_graph_requires_a_valid_symmetry() {
+    let check = |a: Poly, b: Poly, ok: bool| {
+        let mut k = Kernel::new(f(a), b).unwrap();
+        let ax = k.axiom();
+        let got = k.affine_graph(ROOT, ax);
+        assert_eq!(got.is_ok(), ok);
+        if let Ok(fact) = got {
+            let p = f(x()).sub(&f(c(1)).sub(&f(c(0))).mul(&x())).sub(&f(c(0)));
+            assert_eq!(*k.clause(fact), cl(1, vec![Lit::eq(p)]));
+        }
+        assert!(k_simple().affine_graph(ROOT, ax).is_err());
+    };
+    let xx = x().pow(2);
+    let xy = x().mul(&y());
+    let ff = f(x()).mul(&f(y()));
+    let fy = f(x()).mul(&y());
+    let xf = x().mul(&f(y()));
+    check(xy.add(&xx), ff.add(&xx), true);
+    check(fy.add(&xx), xf.add(&f(x()).pow(2)), true);
+    check(xf.add(&xx), xy.add(&xx), true);
+    check(xf.add(&xx), fy.add(&xx), true);
+    check(xy.clone(), ff.clone(), false); // f(t)=t³
+    check(xf.clone(), fy.clone(), false); // f(0)=0, f(t)=1/t (t≠0)
+    check(xf.add(&x()), fy.add(&xx), true);
+    check(xf.add(&x().sub(&c(1))), fy.add(&xx), false);
+    check(xy.add(&xx), ff.add(&y()), false);
+    check(xy.add(&y()), ff.add(&xx), false);
+}
+
+#[test]
+fn rank_one_requires_rational_factors_and_nonzero_weight() {
+    use fe_kernel::AddKind::RankOne;
+    let p = RankOne { a: 0, b: 1, c: 1 };
+    let z = Poly::zero();
+    let xy = x().mul(&f(y()));
+    let rhs = f(x()).mul(&f(y()));
+    let mut k = Kernel::new(f(xy.clone()), rhs.clone()).unwrap();
+    let fam = k.verify_additive_kind(&z, p).unwrap();
+    assert!(k.mark_additive_constrained(ROOT, k.axiom(), k.axiom(), fam).is_err());
+    assert!(k.verify_additive_kind(&z, RankOne { a: 0, b: 0, c: 1 }).is_err());
+    assert!(k.verify_additive_kind(&x(), p).is_err());
+    let k = Kernel::new(f(x().mul(&y())), rhs).unwrap();
+    assert!(k.verify_additive_kind(&z, p).is_err()); // P(xy) は P(x)P(y) ではない
+    let k = Kernel::new(f(f(x())), f(x())).unwrap();
+    assert!(k.verify_additive_kind(&z, p).is_ok());
+    assert!(k.verify_additive_kind(&z, RankOne { a: 0, b: 1, c: 0 }).is_err());
+}
+
+#[test]
+fn affine_product_checks_scales_and_residuals() {
+    let check = |l: Poly, r: Poly, good: bool| {
+        let mut k = Kernel::new(f(l), r).unwrap();
+        let ax = k.axiom();
+        let got = k.affine_product(ROOT, ax);
+        assert_eq!(got.is_ok(), good);
+        if let Ok(fact) = got {
+            let p = f(x()).sub(&f(c(1)).sub(&f(c(0))).mul(&x())).sub(&f(c(0)));
+            assert_eq!(*k.clause(fact), cl(1, vec![Lit::eq(p)]));
+        }
+        assert!(k_simple().affine_product(ROOT, ax).is_err());
+    };
+    let xy = x().mul(&y());
+    let sq = x().pow(2);
+    let mix = x().mul(&f(x()));
+    let fy = y().mul(&f(x()));
+    check(f(xy.clone()).add(&sq), xy.add(&mix), true);
+    check(f(xy.clone()).add(&x()), fy.add(&sq), true);
+    check(xy.add(&sq), f(xy.clone()).add(&mix), true);
+    check(xy.add(&sq), f(xy.clone()).add(&mix.scale(&q(2))), false); // 導分
+    check(f(xy.clone()).add(&sq), xy.add(&f(sq.clone())), false); // 加法的対合
+    check(f(xy.clone()).add(&sq).add(&y()), fy.add(&x()), false);
+    check(f(xy.clone()).add(&sq), fy.add(&y()), false);
+    check(f(xy.clone()), xy, false);
+}
+
+#[test]
+fn shared_polynomials_preserve_normal_forms() {
+    use std::hash::{Hash, Hasher, DefaultHasher};
+    let hash = |p: &Poly| { let mut h = DefaultHasher::new(); p.hash(&mut h); h.finish() };
+    for i in -6..=6 {
+        let a = f(x().sub(&y().pow(2))).scale(&q(i));
+        let b = f(x().sub(&y().pow(2))).scale(&Q::new_raw((3*i).into(),3.into()));
+        assert_eq!(a,b);
+        assert_eq!(hash(&a),hash(&b));
+        let d = a.clone();
+        assert_eq!(a.subst_vars(&[x(),y()]),d);
+        assert_eq!(a.monic().monic(),d.monic());
+        assert_eq!(a.sign_normal().sign_normal(),d.sign_normal());
+        assert_eq!(a.add(&d.neg()),c(0));
+    }
+}
+
+#[test]
+fn orbit_rejects_degeneracy_and_extra_terms() {
+    let check = |l: Poly, r: Poly, ok: bool| {
+        let mut k = Kernel::new(f(l),r).unwrap();
+        let ax = k.axiom();
+        let res = k.affine_orbit(ROOT,ax);
+        assert_eq!(res.is_ok(),ok);
+        if let Ok(t) = res {
+            let p = f(x()).sub(&f(c(1)).sub(&f(c(0))).mul(&x())).sub(&f(c(0)));
+            assert_eq!(*k.clause(t),cl(1,vec![Lit::eq(p)]));
+        }
+        assert!(k_simple().affine_orbit(ROOT,ax).is_err());
+    };
+    let m = y().mul(&f(y()));
+    let u = y().pow(2);
+    let v = f(y()).pow(2);
+    check(x().add(&v), f(x()).add(&m), true);
+    check(x().pow(2).add(&m), f(x()).pow(2).add(&u), true);
+    check(f(x()).add(&m), x().add(&m), true);
+    check(x().add(&m), f(x()).add(&m), false); // 0 以外で零の関数
+    check(x().add(&v), f(x()).add(&v), false); // 有理数値射影
+    check(x().add(&v).add(&x().mul(&y())), f(x()).add(&m), false);
+    check(x().add(&v), f(x()).add(&m).add(&f(u.clone())), false);
+    check(f(x()).add(&m), f(x()).add(&m), false);
+    check(x().pow(2).add(&v), f(x()).add(&m), false);
+}

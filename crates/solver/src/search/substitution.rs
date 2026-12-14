@@ -1173,7 +1173,7 @@ impl Searcher {
     /// 「t ≥ 0 なら f(t) = g(t)」の条件つきの規則で書き換えられる（Instantiate。条件の除去は PosComb・Resolve）。
     /// 例: f(x² + y f(y)) = x² + y² で、x² の値域から「v ≥ 0 なら f(v + y f(y)) = v + y²」と「t ≥ 0 なら f(t) = t」が出たとき、
     /// v := (y f(y) − 1/2)² で y²f(y)² + 1/4 = (y f(y) − 1/2)² + y² となり y f(y) = y²
-    fn square_point_substitution(&mut self, st: &mut BState) -> Res<()> {
+    pub(crate) fn square_point_substitution(&mut self, st: &mut BState) -> Res<()> {
         let half = Poly::constant(fe_kernel::poly::qf(1, 2));
         let cands: Vec<Fact> = st.others.iter().copied().filter(|f| self.e.nvars(*f) == 2 && self.e.clause(*f).lits().len() == 2).collect();
         let mut made = 0;

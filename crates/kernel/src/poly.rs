@@ -39,8 +39,26 @@ pub enum Atom {
 #[derive(Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Debug, Default)]
 pub struct Mono(Vec<(Atom, u32)>);
 
-#[derive(Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Debug, Default)]
-pub struct Poly(Vec<(Mono, Q)>);
+// 不変な正規形を共有する。等号・順序はポインタでなく中身で比較する。
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Debug, Default)]
+pub struct Poly(Rc<Vec<(Mono, Q)>>);
+
+impl std::hash::Hash for Poly {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        // Ratio の整数の連分数は [n]。非既約な値との整合性を保つため
+        // 整数も同じく n, 0 の順にハッシュする。証明にはハッシュを使わない。
+        self.0.len().hash(state);
+        for (m, c) in self.terms() {
+            m.hash(state);
+            if c.is_integer() {
+                c.numer().hash(state);
+                BigInt::zero().hash(state);
+            } else {
+                c.hash(state);
+            }
+        }
+    }
+}
 
 impl Atom {
     /// 原子が（引数の中も含めて）変数を含むか
@@ -129,9 +147,31 @@ impl Mono {
     }
 }
 
+// 分母がともに 1 の演算に約分は不要。分子は BigInt のまま扱い、
+// 一般の分数では従来通り BigRational に委ねる。
+fn product(a: &Q, b: &Q) -> Q {
+    if a.is_one() {
+        b.clone()
+    } else if b.is_one() {
+        a.clone()
+    } else if a.is_integer() && b.is_integer() {
+        Q::from_integer(a.numer() * b.numer())
+    } else {
+        a * b
+    }
+}
+
+fn sum(a: &Q, b: &Q) -> Q {
+    if a.is_integer() && b.is_integer() {
+        Q::from_integer(a.numer() + b.numer())
+    } else {
+        a + b
+    }
+}
+
 impl Poly {
     pub fn zero() -> Poly {
-        Poly(Vec::new())
+        Poly(Rc::new(Vec::new()))
     }
     pub fn one() -> Poly {
         Poly::constant(Q::one())
@@ -140,14 +180,14 @@ impl Poly {
         if c.is_zero() {
             Poly::zero()
         } else {
-            Poly(vec![(Mono::one(), c)])
+            Poly(Rc::new(vec![(Mono::one(), c)]))
         }
     }
     pub fn int(n: i64) -> Poly {
         Poly::constant(q(n))
     }
     pub fn from_atom(a: Atom) -> Poly {
-        Poly(vec![(Mono::atom(a), Q::one())])
+        Poly(Rc::new(vec![(Mono::atom(a), Q::one())]))
     }
     pub fn var(i: u32) -> Poly {
         Poly::from_atom(Atom::Var(i))
@@ -165,7 +205,7 @@ impl Poly {
         if c.is_zero() {
             Poly::zero()
         } else {
-            Poly(vec![(m, c)])
+            Poly(Rc::new(vec![(m, c)]))
         }
     }
     /// 任意の (単項式, 係数) の列から正規形を作る
@@ -175,14 +215,14 @@ impl Poly {
         for (m, c) in terms {
             if let Some(last) = out.last_mut() {
                 if last.0 == m {
-                    last.1 += c;
+                    last.1 = sum(&last.1, &c);
                     continue;
                 }
             }
             out.push((m, c));
         }
         out.retain(|(_, c)| !c.is_zero());
-        Poly(out)
+        Poly(Rc::new(out))
     }
     pub fn terms(&self) -> &[(Mono, Q)] {
         &self.0
@@ -216,7 +256,7 @@ impl Poly {
                     j += 1;
                 }
                 std::cmp::Ordering::Equal => {
-                    let c = &a[i].1 + &b[j].1;
+                    let c = sum(&a[i].1, &b[j].1);
                     if !c.is_zero() {
                         out.push((a[i].0.clone(), c));
                     }
@@ -227,10 +267,10 @@ impl Poly {
         }
         out.extend_from_slice(&a[i..]);
         out.extend_from_slice(&b[j..]);
-        Poly(out)
+        Poly(Rc::new(out))
     }
     pub fn neg(&self) -> Poly {
-        Poly(self.0.iter().map(|(m, c)| (m.clone(), -c)).collect())
+        Poly(Rc::new(self.0.iter().map(|(m, c)| (m.clone(), -c)).collect()))
     }
     pub fn sub(&self, other: &Poly) -> Poly {
         self.add(&other.neg())
@@ -239,7 +279,10 @@ impl Poly {
         if k.is_zero() {
             return Poly::zero();
         }
-        Poly(self.0.iter().map(|(m, c)| (m.clone(), c * k)).collect())
+        if k.is_one() {
+            return self.clone();
+        }
+        Poly(Rc::new(self.0.iter().map(|(m, c)| (m.clone(), product(c, k))).collect()))
     }
     pub fn mul(&self, other: &Poly) -> Poly {
         if self.is_zero() || other.is_zero() {
@@ -252,9 +295,9 @@ impl Poly {
             return other.scale(&c);
         }
         let mut terms = Vec::with_capacity(self.0.len() * other.0.len());
-        for (m1, c1) in &self.0 {
-            for (m2, c2) in &other.0 {
-                terms.push((m1.mul(m2), c1 * c2));
+        for (m1, c1) in self.terms() {
+            for (m2, c2) in other.terms() {
+                terms.push((m1.mul(m2), product(c1, c2)));
             }
         }
         Poly::from_terms(terms)
@@ -263,11 +306,14 @@ impl Poly {
         if c.is_zero() {
             return Poly::zero();
         }
-        Poly::from_terms(self.0.iter().map(|(m1, c1)| (m1.mul(m), c1 * c)).collect())
+        Poly::from_terms(self.0.iter().map(|(m1, c1)| (m1.mul(m), product(c1, c))).collect())
     }
     pub fn pow(&self, e: u32) -> Poly {
-        let mut r = Poly::one();
-        for _ in 0..e {
+        if e == 0 {
+            return Poly::one();
+        }
+        let mut r = self.clone();
+        for _ in 1..e {
             r = r.mul(self);
         }
         r
@@ -276,32 +322,40 @@ impl Poly {
     /// ボトムアップの原子置換: f や inv の引数を先に変換して原子を作り直し、
     /// その原子を `g` が返す多項式で置き換える。
     pub fn transform(&self, g: &mut dyn FnMut(Atom) -> Poly) -> Poly {
-        let mut acc: Vec<(Mono, Q)> = Vec::new();
-        let mut result = Poly::zero();
-        let mut simple = true;
-        for (m, c) in &self.0 {
-            let mut prod = Poly::constant(c.clone());
+        // 各単項式の積を最後にまとめて正規化する。処理中に積が 0 に
+        // なっても、FnMut の呼出順・回数は変えない。
+        let mut acc = Vec::with_capacity(self.0.len());
+        for (m, c) in self.terms() {
+            let mut prod: Option<Poly> = None;
             for (a, e) in &m.0 {
                 let a2 = match a {
                     Atom::F(p) => Atom::F(Rc::new(p.transform(g))),
                     Atom::Inv(p) => Atom::Inv(Rc::new(p.transform(g))),
                     other => other.clone(),
                 };
-                let r = g(a2);
-                prod = prod.mul(&r.pow(*e));
+                let mut r = g(a2);
+                if *e != 1 {
+                    r = r.pow(*e);
+                }
+                prod = Some(match prod {
+                    Some(prev) => prev.mul(&r),
+                    None => r,
+                });
             }
-            if simple && prod.0.len() <= 1 {
-                acc.extend(prod.0);
-            } else {
-                simple = false;
-                result = result.add(&prod);
+            match prod {
+                None => acc.push((Mono::one(), c.clone())),
+                Some(p) if c.is_one() => acc.extend(Rc::unwrap_or_clone(p.0)),
+                Some(p) => acc.extend(Rc::unwrap_or_clone(p.0).into_iter().map(|(m, d)| (m, product(c, &d)))),
             }
         }
-        Poly::from_terms(acc).add(&result)
+        Poly::from_terms(acc)
     }
 
     /// 変数の同時代入: Var(i) を s[i] に置き換える（s の範囲外の変数はそのまま）
     pub fn subst_vars(&self, s: &[Poly]) -> Poly {
+        if s.is_empty() || !self.has_var() {
+            return self.clone();
+        }
         self.transform(&mut |a| match a {
             Atom::Var(i) if (i as usize) < s.len() => s[i as usize].clone(),
             other => Poly::from_atom(other),
@@ -310,7 +364,7 @@ impl Poly {
 
     /// 現れる原子（f/inv の引数の中も含む）をすべて訪問する
     pub fn visit_atoms(&self, v: &mut dyn FnMut(&Atom)) {
-        for (m, _) in &self.0 {
+        for (m, _) in self.terms() {
             for (a, _) in &m.0 {
                 v(a);
                 match a {
@@ -356,7 +410,7 @@ impl Poly {
     /// 最上位レベル（f の外）に現れる原子の集合
     pub fn top_atoms(&self) -> BTreeSet<Atom> {
         let mut s = BTreeSet::new();
-        for (m, _) in &self.0 {
+        for (m, _) in self.terms() {
             for (a, _) in &m.0 {
                 s.insert(a.clone());
             }
@@ -371,7 +425,8 @@ impl Poly {
         match self.leading_coeff() {
             None => Poly::zero(),
             Some(c) => {
-                let inv = Q::one() / c;
+                if c.is_one() { return self.clone(); }
+                let inv = c.recip();
                 self.scale(&inv)
             }
         }
@@ -381,7 +436,8 @@ impl Poly {
         match self.leading_coeff() {
             None => Poly::zero(),
             Some(c) => {
-                let inv = Q::one() / c.abs();
+                if c.is_one() { return self.clone(); }
+                let inv = c.abs().recip();
                 self.scale(&inv)
             }
         }

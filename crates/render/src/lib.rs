@@ -276,7 +276,9 @@ fn premises(r: &Rule) -> Vec<Fact> {
         }
         Rule::Merge { facts, .. } => facts.iter().flatten().copied().collect(),
         Rule::CauchyBounded { additive, bound } => vec![*additive, *bound],
-        Rule::AffineXY { premise } | Rule::AffineFF { premise } => vec![*premise],
+        Rule::AffineXY { premise } | Rule::AffineFF { premise }
+            | Rule::AffineSquareShift { premise } | Rule::AffineGraph { premise }
+            | Rule::AffineProduct { premise } | Rule::AffineOrbit { premise } => vec![*premise],
         Rule::AdditiveSquare { add, sq } => vec![*add, *sq],
         Rule::ImportLemma { premise, .. } => vec![*premise],
     }
@@ -477,6 +479,22 @@ impl<'a> Ctx<'a> {
                 "{} は f(xy + g(x)) = x f(y) + h(x) の型（g, h は x だけの式）であり、この型の解は 1 次関数に限るので",
                 self.lbl(*premise)
             ),
+            Rule::AffineOrbit { premise } => format!(
+                "{} は二次平行移動の補題の条件を満たす。半直線型では移動を全域に延ばすか、片側有界性から各移動の傾きが一致する。全域型ではグラフの平行移動群を二次形式の極化で保ち、可逆な交換子と跡から全実数倍の移動を得る。比例混合型では移動群の倍率環上で全実数が次数2以下の整元となるため、この環は実数体である。従っていずれもアフィン関数に限られるので",
+                self.lbl(*premise)
+            ),
+            Rule::AffineProduct { premise } => format!(
+                "{} で片方を非零に固定し積 t=xy を独立に動かす。f(t) と y f(x) を対応させる型なら、零関数以外では f は全単射。x=1 と比べると入力の平行移動が出力のアフィン変換に対応し、不動点の有無によりその倍率 f(x)/(xf(1)) は 1。他の型では平方の差から f−f(0) の加法性を得て、±2x の式の和から ±x の式の和を引き、平方型の符号または偏極で線形となるので",
+                self.lbl(*premise)
+            ),
+            Rule::AffineGraph { premise } => format!(
+                "{} はグラフのアフィン対称性の型。定数解以外では、座標を交換する場合は基準の写像の逆を合成して交換を消す。両軸の倍率が等しい場合は同倍率の補題を使う。異なる場合は交換子とその共役から任意の入力の平行移動が得られるので F=f−f(0) は加法的。任意の非零倍率 r に対し F(rt)=s(r)F(t) となり、F/F(1) は実数体の自己準同型、従って恒等写像なので",
+                self.lbl(*premise)
+            ),
+            Rule::AffineSquareShift { premise } => format!(
+                "{} で一方の変数を固定すると f は全単射。他方の変数を固定し直して比べると、平方の差が全実数を動くので f または逆関数の増分が始点によらない。従って F=f−f(0) は加法的で、F∘F は恒等写像の非零有理数倍。平方側の変数の正負を入れ替えて足し、0 の場合の 2 倍を引く。両側が平方型なら F は非負半直線上で一定符号。F(y²) と F(y)² の組なら F(y)² は y² の定数倍。混合項なら F∘F の関係で F(z²)=r z F(z) に帰着し、z=1 から r=1。後二者は 1 を足した場合と比べ、いずれも F は線形なので",
+                self.lbl(*premise)
+            ),
             Rule::AdditiveSquare { add, sq } => format!(
                 "{} より 0 以上の数どうしで f は加法的、{} より f(x²) = x·f(x)。このとき f は奇関数で、すべての実数で加法的になり、f(x + 1) の場合と比べると f は 1 次関数に限るので",
                 self.lbl(*add),
@@ -590,6 +608,9 @@ pub fn fmt_add_family(fam: &fe_kernel::AddFamily) -> String {
         }
     };
     let mut notes = vec![match fam.kind() {
+        fe_kernel::AddKind::RankOne { a, b, c } => return format!(
+            "f(x) = ({a})x + ({b})P(x)（P は P(1)={c} を満たす任意の有理数値加法的関数）"
+        ),
         fe_kernel::AddKind::Free => "A は任意の加法的関数".to_string(),
         fe_kernel::AddKind::Involution => "A は A(A(x)) = x を満たす任意の加法的関数".to_string(),
         fe_kernel::AddKind::Projection => "A は A(A(x)) = A(x) を満たす任意の加法的関数".to_string(),
@@ -759,6 +780,7 @@ pub fn subsumed_by_additive(fam: &fe_kernel::Family, add: &fe_kernel::AddFamily)
         }
         let a = terms.first().map(|(_, c)| c.clone()).unwrap_or_else(|| Q::from_integer(0.into()));
         return match add.kind() {
+            fe_kernel::AddKind::RankOne { .. } => false,
             fe_kernel::AddKind::Involution => a.clone() * a.clone() == Q::from_integer(1.into()),
             _ => a.clone() * a.clone() == a,
         };
@@ -816,8 +838,14 @@ fn additive_sides(k: &Kernel, fam: &fe_kernel::AddFamily) -> (String, String) {
 
 /// 加法的な族が解であることの確認文（検算・病的な解の存在の説明に使う。正しさは検証核が確認済み）
 fn additive_check(k: &Kernel, fam: &fe_kernel::AddFamily) -> String {
+    if let fe_kernel::AddKind::RankOne { a, b, c } = fam.kind() {
+        let (l, r) = k.equation();
+        let show = |t| fmt_poly(&fe_kernel::kernel::expand_rank_one(t, a, b, c), &Names::plain()).replace("f(", "P(");
+        return format!("{} を代入する。P の値は有理数なので積の中で係数として P の外に出せる。加法性と P(1)={c} で展開すると左辺は {}、右辺は {} で一致。1, √2 を含むハメル基底で P(1)={c}, P(√2)=1、他を 0 として有理数上線形に延長すると実数上線形でない解を得る。", fmt_add_family(fam), show(l), show(r));
+    }
     let (l, r) = additive_sides(k, fam);
     let (rule, example) = match fam.kind() {
+        fe_kernel::AddKind::RankOne { .. } => unreachable!(),
         fe_kernel::AddKind::Free => ("", "ハメル基底を使う"),
         fe_kernel::AddKind::Involution => ("、A(A(t)) = t", "ハメル基底を 2 つに分け、一方で t ↦ t、他方で t ↦ −t とする"),
         fe_kernel::AddKind::Projection => ("、A(A(t)) = A(t)", "ハメル基底を 2 つに分け、一方で t ↦ t、他方で t ↦ 0 とする"),

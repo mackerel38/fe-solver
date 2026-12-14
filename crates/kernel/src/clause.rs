@@ -97,7 +97,7 @@ impl Clause {
         }
         let mut lits: Vec<Lit> = lits
             .into_iter()
-            .map(|l| Lit::new(l.poly, l.rel))
+            // Lit のフィールドは非公開で生成時に正規化済み。再正規化は不要。
             .filter(|l| l.truth() != Some(false))
             .collect();
         lits.sort();

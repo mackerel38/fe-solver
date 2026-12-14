@@ -127,9 +127,26 @@ fn solve_once(lhs: Poly, rhs: Poly, timeout: Duration, width: f64) -> Result<Sol
             pw_found.push(fam.clone());
         }
     }
-    let add_found = s.additive_family();
+    let mut add_found = s.additive_family();
     let arb_found = find_arb_candidates(&s.e.k);
     let qs_found = find_qsplit_candidates(&s.e.k, &found);
+    // 存在専用。従来の証明を優先し、全解の葉を閉じる処理には渡さない。
+    if add_found.is_none() && arb_found.is_none() && qs_found.is_none() {
+        'search: for a in [0, 1, -1] {
+            for b in [1, -1, 2, -2] {
+                for c in [1, 0, -1] {
+                    let kind = fe_kernel::AddKind::RankOne { a, b, c };
+                    if let Ok(fam) = s.e.k.verify_additive_kind(&Poly::zero(), kind) {
+                        if concl.complete && concl.add_families.is_empty() {
+                            error = Some("健全性の警告: 非線形な加法的解と完全解決が衝突".into());
+                        }
+                        add_found = Some(fam);
+                        break 'search;
+                    }
+                }
+            }
+        }
+    }
     // 健全性の確認: 解の集合を決めた（complete / special）のに、任意の区間をもつ族（無数の、区分的な式で書けない解を含む）が
     // 解なら矛盾。そのときは内部エラーとして報告する（起きてはならない）。有理数と無理数で式を変える族も同じ
     // （多項式・区分的な式で書けず、加法的関数 + 多項式の形でもない）

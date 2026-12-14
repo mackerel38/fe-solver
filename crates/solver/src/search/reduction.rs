@@ -106,6 +106,35 @@ impl Searcher {
                 self.e.add_fact(st, r)?;
                 return Ok(());
             }
+            if u == self.e.k.axiom() {
+                if let Ok(r) = self.e.k.affine_square_shift(st.b, u) {
+                    self.bump("affine_square_shift");
+                    self.e.add_fact(st, r)?;
+                    return Ok(());
+                }
+                if let Ok(r) = self.e.k.affine_product(st.b, u) {
+                    self.bump("affine_product");
+                    self.e.add_fact(st, r)?;
+                    return Ok(());
+                }
+                if let Ok(r) = self.e.k.affine_orbit(st.b, u) {
+                    // アフィン性で原式を書き換える前に、平方の値域と
+                    // 平方完成で得られる直接の制約も残す。
+                    self.square_ranges(st)?;
+                    if !self.closed(st) && std::env::var("FE_NO_LARGE").is_err() {
+                        self.square_point_substitution(st)?;
+                    }
+                    if self.closed(st) { return Ok(()); }
+                    self.bump("affine_orbit");
+                    self.e.add_fact(st, r)?;
+                    return Ok(());
+                }
+                if let Ok(r) = self.e.k.affine_graph(st.b, u) {
+                    self.bump("affine_graph");
+                    self.e.add_fact(st, r)?;
+                    return Ok(());
+                }
+            }
             if let Ok(r) = self.e.k.affine_ff(st.b, u) {
                 self.bump("affine_ff");
                 self.e.add_fact(st, r)?;

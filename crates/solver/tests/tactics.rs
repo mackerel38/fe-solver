@@ -515,3 +515,81 @@ fn tactic_early_self_composition() {
     let used = out.stats.iter().find(|(k, _)| k == "self_compose").map_or(0, |(_, v)| *v);
     assert!(used > 0, "{}: 規則の自己合成を使っていない", eq);
 }
+
+#[test]
+fn tactic_affine_square_shift() {
+    for eq in [
+        "f(2*f(x) + 3*y^2) = 2*x + 3*y*f(y)",
+        "f(3*f(y) - 2*f(x)^2) = 3*y - 2*f(x^2)",
+        "f(5*f(x) + 7*y*f(y)) = 5*x + 7*f(y)^2",
+    ] {
+        let (l, r, out) = run(eq, 5);
+        assert_eq!(out.status, "complete", "{eq}");
+        assert!(out.stats.iter().any(|(k, n)| k == "affine_square_shift" && *n > 0));
+        assert!(out.families.iter().any(|f| f.template() == &Poly::var(0)));
+        check_families(eq, &l, &r, &out);
+    }
+}
+
+#[test]
+fn tactic_affine_graph() {
+    for eq in [
+        "f(3*x^2 + 2*x*y) = 3*x^2 + 2*f(x)*f(y)",
+        "f(2*f(x)*y + 3*x^2) = 2*x*f(y) + 3*f(x)^2",
+        "f(2*x*f(y) + 3*x^2) = 2*x*y + 3*x^2",
+        "f(2*x*f(y) + 3*x^2) = 2*y*f(x) + 3*x^2",
+        "f(2*x*f(y) + 3*x*f(x)) = 2*y*f(x) + 3*x^2",
+    ] {
+        let (l, r, out) = run(eq, 5);
+        assert_eq!(out.status, "complete", "{eq}");
+        assert!(out.stats.iter().any(|(k, n)| k == "affine_graph" && *n > 0), "{eq}");
+        assert!(out.families.iter().any(|f| f.template() == &Poly::var(0)));
+        check_families(eq, &l, &r, &out);
+    }
+}
+
+#[test]
+fn tactic_rank_one_image() {
+    for eq in [
+        "f(5*y*f(x)+7*x+y)=5*f(x)*f(y)+7*f(x)+f(y)",
+        "f(5*y*f(x) + 7*f(x)^2) = 5*f(x)*f(y) + 7*f(x)^2",
+    ] {
+        let (l, r, out) = run(eq, 1);
+        assert_eq!(out.status, "special_exist", "{eq}");
+        assert!(matches!(out.add_found.as_ref().unwrap().kind(), AddKind::RankOne { .. }));
+        check_families(eq, &l, &r, &out);
+    }
+}
+
+#[test]
+fn tactic_affine_product() {
+    for eq in [
+        "f(3*f(x*y) + 2*x^2) = 3*x*y + 2*x*f(x)",
+        "f(2*f(x*y) - 3*f(y)^2) = 2*x*y - 3*y^2",
+        "f(3*f(x*y) + 7*x) = 3*y*f(x) + 7*x",
+        "f(2*x*y + 5*x^2) = 2*f(x*y) + 5*x*f(x)",
+    ] {
+        let (l, r, out) = run(eq, 4);
+        assert_eq!(out.status, "complete", "{eq}");
+        assert!(out.stats.iter().any(|(k,n)| k == "affine_product" && *n > 0), "{eq}");
+        assert!(out.families.iter().any(|f| f.template().subst_vars(&[Poly::var(0), Poly::var(1), Poly::one()]) == Poly::var(0)));
+        check_families(eq, &l, &r, &out);
+    }
+}
+
+#[test]
+fn tactic_affine_orbit() {
+    for eq in [
+        "f(3*x + 2*f(y)^2) = 3*f(x) + 2*y*f(y)",
+        "f(5*y - 3*f(x)^2) = 5*f(y) - 3*x*f(x)",
+        "f(3*y^2 + 5*x*f(x)) = 3*y^2 + 5*x^2",
+        "f(2*f(x) + 5*y*f(y)) = 2*x + 5*y*f(y)",
+        "f(4*f(y) - 3*x*f(x)) = 4*y - 3*x*f(x)",
+    ] {
+        let (l,r,out) = run(eq,4);
+        assert_eq!(out.status,"complete","{eq}");
+        assert!(out.stats.iter().any(|(k,n)| k=="affine_orbit" && *n>0),"{eq}");
+        assert!(out.families.iter().any(|f| f.template()==&Poly::var(0)),"{eq}");
+        check_families(eq,&l,&r,&out);
+    }
+}

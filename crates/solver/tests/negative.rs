@@ -61,6 +61,7 @@ fn family_contains(template: &Poly, nparams: usize, a: &Q, b: &Q) -> bool {
 fn add_family_contains(fam: &fe_kernel::AddFamily, a: &fe_kernel::Q, b: &fe_kernel::Q) -> bool {
     let t = fam.template();
     match fam.kind() {
+        AddKind::RankOne { .. } => panic!("存在専用の族が全解の葉に使われた"),
         AddKind::Free => {
             if t.is_zero() {
                 b.is_zero()
