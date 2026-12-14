@@ -98,6 +98,24 @@ fn arb_member(fam: &fe_kernel::ArbFamily, seed: u64) -> impl Fn(&Q) -> Q + '_ {
         let r = h.finish();
         let ev = |g: &Poly| eval_poly(g, t, &Q::zero(), &|_| Q::zero());
         match &fam.pieces()[idx] {
+            // 独立な有理数テスト。固定範囲外の素数の対数を交換、または一つを零化。
+            // 素数の対数は一意分解から Q 上独立なので実際にこの族の元に延長可能。
+            ArbPiece::LogMap {scale,bound,projection} => {
+                if t.is_zero() { return Q::zero(); }
+                let p = (2i64..).filter(|&p| p > *bound as i64 && (2..p).all(|i| p%i != 0))
+                    .nth(seed as usize).unwrap();
+                let q1 = (p+1..).find(|&n| (2..n).all(|i| n%i != 0)).unwrap();
+                let val = |u:i64| {
+                    let mut r = t.clone();
+                    let mut e = 0;
+                    while (r.numer()%u).is_zero() { r /= q(u); e+=1; }
+                    while (r.denom()%u).is_zero() { r *= q(u); e-=1; }
+                    e
+                };
+                let ratio = if *projection { q(p).pow(-val(p)) }
+                    else { qf(q1,p).pow(val(p)-val(q1)) };
+                scale*t*ratio
+            }
             ArbPiece::Fixed(g) => ev(g),
             ArbPiece::Free => Q::from_integer(((r % 7) as i64 - 3).into()) / Q::from_integer(((r >> 8) % 3 + 1).into()),
             ArbPiece::NonNeg => Q::from_integer(((r % 5) as i64).into()) / Q::from_integer(((r >> 8) % 3 + 1).into()),
@@ -227,11 +245,29 @@ fn check_sound(eq_desc: &str, l: &Poly, r: &Poly, out: &SolveOutput) {
         assert!(fresh.verify_rational_split(f.g_rat().clone(), f.g_irr().clone()).is_ok(), "{}: 解でない有理数・無理数の族を報告した", eq_desc);
         check_qsplit_numerically(eq_desc, l, r, f);
     }
+    if let Some(fam) = &out.alg_found {
+        assert!(fam.algebraic());
+        assert!(fresh.verify_algebraic_split(fam.g_rat().clone(),fam.g_irr().clone()).is_ok());
+        // Independent exact evaluation at polynomials in a transcendental T.
+        // Membership in the real algebraic field is equivalent to constancy.
+        let t=Poly::var(3);
+        let pts=[Poly::zero(),Poly::one(),t.clone(),t.neg(),t.add(&Poly::one()),t.pow(2)];
+        for a in &pts { for b in &pts {
+            let eval=|p:&Poly|p.subst_vars(&[a.clone(),b.clone()]).transform(&mut |z|match z {
+                fe_kernel::Atom::F(v)=>{
+                    let g=if v.as_const().is_some() {fam.g_rat()} else {fam.g_irr()};
+                    g.subst_vars(&[(*v).clone()])
+                },
+                other=>Poly::from_atom(other),
+            });
+            assert_eq!(eval(l),eval(r),"{eq_desc}");
+        }}
+    }
     if out.status == "special_exist" {
         // 病的な解の存在は、加法的な族・任意の区間をもつ族・有理数と無理数で式を変える族（上で新しい検証核と、
         // 検証核とは独立の数値で確かめた）による
         assert!(
-            out.add_found.is_some() || out.arb_found.is_some() || out.qs_found.is_some(),
+            out.add_found.is_some() || out.arb_found.is_some() || out.qs_found.is_some() || out.alg_found.is_some(),
             "{}: 特殊解決なのに病的な解の族の検証がない",
             eq_desc
         );
@@ -239,6 +275,7 @@ fn check_sound(eq_desc: &str, l: &Poly, r: &Poly, out: &SolveOutput) {
     // 解の集合を決めた（complete / special）なら、有理数と無理数で式を変える族（多項式・区分的な式・加法的関数 + 多項式の
     // どれでも書けない解）が解であってはならない
     if out.status == "complete" || out.status == "special" {
+        assert!(out.alg_found.is_none());
         assert!(out.qs_found.is_none(), "{}: 解の集合を決めたのに、有理数と無理数で式を変える族も解である", eq_desc);
     }
     if out.status == "special" {
@@ -518,5 +555,37 @@ fn negative_no_arbitrary_family_for_rigid_equations() {
         assert!(fe_solver::search::find_arb_candidates(&k).is_none(), "{}: 任意の区間をもつ族を解としてしまう", eq);
         let out = solve(l, r, T).unwrap();
         assert!(out.arb_found.is_none(), "{}: 任意の区間をもつ族を報告した", eq);
+    }
+}
+
+#[test]
+fn log_map_members_change_rational_values_and_preserve_products() {
+    for (eq,image) in [("f(f(x)*f(y))=x*y",q(3)),("f(f(x)*f(y))=f(x)*f(y)",q(1))] {
+        let (l,r) = parse_general(eq).unwrap();
+        let k = Kernel::new(l.clone(),r.clone()).unwrap();
+        let pc=fe_kernel::ArbPiece::LogMap {scale:q(1),bound:1,projection:image==q(1)};
+        let fam=k.verify_arbitrary(vec![],vec![pc]).unwrap();
+        assert_eq!(arb_member(&fam,0)(&q(2)),image);
+        check_arb_numerically(eq,&l,&r,&fam);
+    }
+}
+
+#[test]
+fn independently_check_algebraic_and_bounded_witnesses() {
+    for eq in ["f(3*f(x^2)+5*f(y^2))=3*x*f(x)+5*f(y)^2",
+               "f(2*x*f(x)+3*f(y)^2)=2*x*f(x)+3*y^2"] {
+        let (l,r)=parse_general(eq).unwrap();
+        let out=solve(l.clone(),r.clone(),Duration::from_secs(1)).unwrap();
+        assert_eq!(out.status,"special_exist");
+        check_sound(eq,&l,&r,&out);
+        if let Some(fam)=&out.arb_found {
+            let mid=(fam.breaks()[0].clone()+fam.breaks()[1].clone())/q(2);
+            for seed in 0..8 {
+                let f=arb_member(fam,seed);
+                for b in [q(0),q(1),mid.clone()] {
+                    assert_eq!(eval_poly(&l,&mid,&b,&f),eval_poly(&r,&mid,&b,&f));
+                }
+            }
+        }
     }
 }

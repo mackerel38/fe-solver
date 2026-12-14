@@ -281,3 +281,65 @@
 証明は kernel.rs の affine_orbit 直前。定数倍は非零有理数。検査成功時も得られるのは
 アフィン性だけであり係数の決定・逆の検算は従来通り。テストは
 `orbit_rejects_degeneracy_and_extra_terms`, `tactic_affine_orbit`。
+
+### 半直線と混合倍率（LinearRay / LinearScale）
+
+原式の単位等式のみを対象に、変数交換と左右の移項・定数倍を許し、
+全単項式を照合する。結論は f(x)=f(1)x のみ。解の逆検算は共通処理で行う。
+
+- LinearRay（a>0, b,c,d≠0）:
+  f(ax²+b f(y²))=cx²+d y f(y) は半直線同士の切片を比較。
+  f(ax²+b f(y²))=cx f(x)+dy² は二段の平行移動で加法性を得て偏極（c≠2a）。
+  f(ax²+b f(y))=cx f(x)+d f(y) は像の差で生成した移動群と混合積の差分を使う。
+- LinearScale: G(x)=ax+b f(x), ab≠0。
+  f(G(x)f(y))=x(cy+d f(y))（c,d 同時零でない）、または c y f(x)（c≠0）。
+  全単射でない場合を先に除き、変数分離から乗法的な写像を得て平方を比較する。
+
+証明は kernel.rs の各規則の直前。核テストは linear_ray_checks_support_and_polarization,
+linear_scale_checks_both_factors。探索テストは tactic_linear_ray, tactic_linear_scale。
+線形性の証明だけでは無理数の傾きを含む解を列挙できない場合がある。
+
+### 値域のアフィン作用と対数基底上の任意性
+
+- AffineImage（kernel.rs / apply_known_types）: 原式が
+  f(G(x)+B(x)f(y))=W(x)+d x f(y)（d≠0）で W が偶関数かつ W(0)=0、
+  または W が x^n f(x)^m の非零倍（m>0）で B が f(x) を因子にもつとき。
+  像を保つ全倍率のアフィン作用の交換子と共通不動点から、定数関数または全射と
+  分かる。いずれもアフィン性のみを得る。変数の交換を許し、残余項も検査する。
+- LogMap（piecewise.rs / solve.rs）: 全域を単一区間として、点ごとでなく
+  対数のハメル基底上に自由度を置く。f=kχ、χ(0)=0、非零 t では
+  χ(t)=sgn(t)exp(A(log|t|))。A は 1..=bound の対数を固定する Q 線形の対合または
+  射影。χ に適用する零または単項式だけを展開し、係数の分子・分母の絶対値は
+  bound 以下を要求する。k は ±1, ±2, ±1/2, 3, 1/3、bound は 1,2,7,127 を探索。
+  全解を確定する葉には使わない。理論上は無数の自由度をもち、数値評価は不要。
+  他の ArbPiece と混ぜることはできない。負のテストでは別実装の素数の指数操作で
+  具体的な有理数値を厳密に確かめる。
+
+テスト: affine_image_requires_full_action_and_valid_intercept, tactic_affine_image,
+log_map_checks_composition_constants_and_domain, tactic_log_map,
+log_map_members_change_rational_values_and_preserve_products。
+
+### 像による倍率と、積の再変数化に伴う原点の欠落
+
+いずれも原式の単位等式の全項を検査し、変数交換・非零有理係数を許す。
+結論はアフィン性のみ。解の係数決定と逆の検算は通常の処理で行う。
+
+- AffineDilation: f(G(x)+b V)=H(x)+d f(x)f(y)。
+  V=x f(y), H=c x², G=a x² または a f(x)² なら、重なる半直線で傾きを比較。
+  V=y f(x), H=c x², G=a x² または f(x) の倍数なら、像によるグラフ変換の
+  交換子と共役でグラフの全入力の移動を得る。
+  V=y f(x), H=c f(x)², G=a x², c≠−d なら、同じ交換子を移動の前後で引く。
+- AffinePunctured: x≠0 に限って t=xy とし、
+  f(a x f(x)+b f(t))=c x²+d f(t) は像に半直線が含まれることから切片を比較。
+  f(a f(x)²+b t)=c x f(x)+d f(t) は二次写像の差を使って移動を合成し、
+  原点の欠落は整数回の移動後の一次差分を用いて補う。
+
+証明は kernel.rs の各規則直前。テストは dilation_checks_sign_factor_and_exception,
+punctured_checks_exact_support, tactic_affine_dilation, tactic_affine_punctured。
+
+### 平方像・有限例外・実代数的数・有界な符号選択
+
+- LinearTail: f(a x f(x)+b f(y)²)=c R(x)+d y² で係数が正、R=x², f(x)², f(x²)。上方半直線上の下界を使い、全ての正の出力移動で傾きが等しいことから線形性を得る（linear_tail_checks_support_and_signs, tactic_tail_and_cofinite）。
+- AffineCofinite: f(a x f(x)+b f(P))=c x f(x)+d P、P は y について一次の有理係数多項式。傾きの零点が有限なので、平行移動群の整数差分で例外を取り除き、倍率環上の整性を使う（cofinite_checks_free_variable, tactic_tail_and_cofinite）。
+- verify_algebraic_split: 実代数的数と超越数で別の多項式。実代数的数体上の一変数の非定数多項式は超越数を超越数に写す。多項式の引数を含む型に使う。存在専用（algebraic_split_rejects_ambiguous_products, tactic_algebraic_and_bounded）。
+- bounded_choice: 有界区間で既存の多項式解の符号を各点独立に変更。単項式の絶対値の上界を使い、外側の関数の引数がこの区間に入らない場合などを判定。存在専用（bounded_choice_requires_separation, tactic_algebraic_and_bounded）。両存在証明を independently_check_algebraic_and_bounded_witnesses で独立にも確認。

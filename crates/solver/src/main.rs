@@ -133,7 +133,7 @@ fn real_main() -> i32 {
                     found.extend(out.arb_found.iter().map(|f| json_str(&fe_render::fmt_arb(f))));
                 }
                 if out.add_found.is_none() && out.arb_found.is_none() {
-                    found.extend(out.qs_found.iter().map(|f| json_str(&fe_render::fmt_qsplit(f))));
+                    found.extend(out.qs_found.iter().chain(out.alg_found.iter()).map(|f| json_str(&fe_render::fmt_qsplit(f))));
                 }
                 found.extend(
                     fe_render::display_families(&out.found)

@@ -1074,3 +1074,217 @@ fn orbit_rejects_degeneracy_and_extra_terms() {
     check(f(x()).add(&m), f(x()).add(&m), false);
     check(x().pow(2).add(&v), f(x()).add(&m), false);
 }
+
+#[test]
+fn linear_ray_checks_support_and_polarization() {
+    let check = |arg: Poly, rhs: Poly, ok: bool| {
+        let mut k = Kernel::new(f(arg),rhs).unwrap();
+        let ax = k.axiom();
+        let res = k.linear_ray(ROOT,ax);
+        assert_eq!(res.is_ok(),ok);
+        if let Ok(t) = res {
+            assert_eq!(*k.clause(t),cl(1,vec![Lit::eq(f(x()).sub(&x().mul(&f(c(1)))))]));
+        }
+        assert!(k_simple().linear_ray(ROOT,ax).is_err());
+    };
+    let a = x().pow(2).add(&f(y().pow(2)));
+    let b = x().mul(&f(x()));
+    check(a.clone(),x().pow(2).add(&y().mul(&f(y()))),true);
+    check(a.clone(),b.add(&y().pow(2)),true);
+    check(a.clone(),b.scale(&q(2)).add(&y().pow(2)),false);
+    check(a.clone(),b.add(&y().pow(2)).add(&x()),false);
+    check(a.scale(&q(-1)),b.add(&y().pow(2)),false);
+    check(x().pow(2).add(&f(y())),b.add(&f(y())),true);
+    check(x().pow(2).add(&f(y())),b.add(&y().pow(2)),false);
+}
+
+#[test]
+fn linear_scale_checks_both_factors() {
+    let a = x().add(&f(x())).mul(&f(y()));
+    let check = |arg: Poly, rhs: Poly, ok: bool| {
+        let mut k = Kernel::new(f(arg),rhs).unwrap();
+        let ax = k.axiom();
+        let res = k.linear_scale(ROOT,ax);
+        assert_eq!(res.is_ok(),ok);
+        if let Ok(t) = res {
+            assert_eq!(*k.clause(t),cl(1,vec![Lit::eq(f(x()).sub(&x().mul(&f(c(1)))))]));
+        }
+        assert!(k_simple().linear_scale(ROOT,ax).is_err());
+    };
+    check(a.clone(),x().mul(&y().add(&f(y()))),true);
+    check(a.clone(),f(x()).mul(&y()),true);
+    check(a.clone(),x().mul(&f(y())),true);
+    check(a.clone(),c(0),false);
+    check(a.clone(),f(x()).mul(&f(y())),false);
+    check(a.add(&c(1)),x().mul(&y()),false);
+    check(x().mul(&f(y())),f(x()).mul(&y()),false);
+}
+
+#[test]
+fn affine_image_requires_full_action_and_valid_intercept() {
+    let check = |arg: Poly, rhs: Poly, ok: bool| {
+        let mut k = Kernel::new(f(arg),rhs).unwrap();
+        let ax = k.axiom();
+        let res = k.affine_image(ROOT,ax);
+        assert_eq!(res.is_ok(),ok);
+        if let Ok(t) = res {
+            let p = f(x()).sub(&f(c(1)).sub(&f(c(0))).mul(&x())).sub(&f(c(0)));
+            assert_eq!(*k.clause(t),cl(1,vec![Lit::eq(p)]));
+        }
+        assert!(k_simple().affine_image(ROOT,ax).is_err());
+    };
+    let v = x().mul(&f(y()));
+    let a = x().add(&f(x()).mul(&f(y())));
+    check(a.clone(),f(x()).add(&v),true);
+    check(a.clone(),x().pow(4).add(&v),true);
+    check(a.clone(),x().pow(4).add(&v).add(&c(1)),false);
+    check(a.clone(),f(x()).add(&x().mul(&y())),false);
+    check(a.add(&y()),f(x()).add(&v),false);
+    // f(t)=t-1 except f(0)=0 is a nonaffine solution.
+    check(x().add(&v),f(x()).add(&v),false);
+}
+
+#[test]
+fn log_map_checks_composition_constants_and_domain() {
+    use fe_kernel::ArbPiece::{Free,LogMap};
+    let verify = |lhs: Poly, rhs: Poly, projection: bool, bound: u8, scale: Q| {
+        let k = Kernel::new(lhs,rhs).unwrap();
+        let pc = LogMap {projection,bound,scale};
+        assert!(k.verify_arbitrary(vec![q(0)],vec![pc.clone(),Free,Free]).is_err());
+        assert!(k.verify_arbitrary(vec![q(0)],vec![pc.clone()]).is_err());
+        k.verify_arbitrary(vec![],vec![pc]).is_ok()
+    };
+    let xy = x().mul(&y());
+    let m = f(x()).mul(&f(y()));
+    assert!(verify(f(m.clone()),xy.clone(),false,1,q(1)));
+    assert!(!verify(f(m.clone()),xy.clone(),true,1,q(1)));
+    assert!(verify(f(m.clone()),m.clone(),true,1,q(1)));
+    assert!(!verify(f(m.clone()),m.clone(),false,1,q(1)));
+    let lhs = f(xy.scale(&q(5)));
+    assert!(verify(lhs.clone(),m.scale(&q(10)),false,5,qf(1,2)));
+    assert!(!verify(lhs.clone(),m.scale(&q(10)),false,3,qf(1,2)));
+    assert!(!verify(lhs,m.scale(&q(10)),false,5,q(1)));
+    assert!(!verify(f(x().add(&y())),f(x()).add(&f(y())),false,7,q(1)));
+    assert!(!verify(f(xy),m,false,7,q(0)));
+}
+
+fn check_affine_action(lhs:Poly, rhs:Poly, punctured:bool, ok:bool) {
+    let mut k=Kernel::new(f(lhs),rhs).unwrap();
+    let ax=k.axiom();
+    let call=|k:&mut Kernel| if punctured { k.affine_punctured(ROOT,ax) }
+                                      else { k.affine_dilation(ROOT,ax) };
+    let res=call(&mut k);
+    assert_eq!(res.is_ok(),ok);
+    if let Ok(t)=res {
+        let p=f(x()).sub(&f(c(1)).sub(&f(c(0))).mul(&x())).sub(&f(c(0)));
+        assert_eq!(*k.clause(t),cl(1,vec![Lit::eq(p)]));
+    }
+    assert!(call(&mut k_simple()).is_err());
+}
+
+#[test]
+fn dilation_checks_sign_factor_and_exception() {
+    let test=|l,r,ok| check_affine_action(l,r,false,ok);
+    let sq=x().pow(2);
+    let sqf=f(x()).pow(2);
+    let m=x().mul(&f(x()));
+    let u=x().mul(&f(y()));
+    let v=y().mul(&f(x()));
+    let w=f(x()).mul(&f(y()));
+    test(sq.add(&u),sq.add(&w),true);
+    test(sqf.add(&u),sq.add(&w),true);
+    test(m.add(&v),sq.add(&w),true);
+    test(sq.add(&v),sqf.add(&w),true);
+    // f=|x| is a genuine counterexample when the shift is not one-sided.
+    test(m.add(&u),sq.add(&w),false);
+    test(sq.add(&v),sqf.sub(&w),false);
+    test(sqf.add(&v).add(&y()),sq.add(&w),false);
+    test(sqf.add(&v),sq.add(&w).add(&x()),false);
+}
+
+#[test]
+fn punctured_checks_exact_support() {
+    let test=|l,r,ok| check_affine_action(l,r,true,ok);
+    let sq=x().pow(2);
+    let a=f(x()).pow(2);
+    let m=x().mul(&f(x()));
+    let t=x().mul(&y());
+    let z=f(t.clone());
+    test(m.add(&z),sq.add(&z),true);
+    test(a.add(&t),m.add(&z),true);
+    test(a.add(&t),m.add(&z).add(&x()),false);
+    test(m.add(&z).add(&c(1)),sq.add(&z),false);
+    // Without the image square the value at zero may be arbitrary.
+    test(m.add(&t),m.add(&z),false);
+    test(a.add(&z),m.add(&z),false);
+}
+
+#[test]
+fn linear_tail_checks_support_and_signs() {
+    let u=x().mul(&f(x()));
+    let v=f(y()).pow(2);
+    let test=|a:Poly,b:Poly,ok:bool| {
+        let mut k=Kernel::new(f(a),b).unwrap();
+        let ax=k.axiom();
+        let r=k.linear_tail(ROOT,ax);
+        assert_eq!(r.is_ok(),ok);
+        if let Ok(h)=r {
+            assert_eq!(*k.clause(h),cl(1,vec![Lit::eq(f(x()).sub(&f(c(1)).mul(&x())))]));
+        }
+        assert!(k_simple().linear_tail(ROOT,ax).is_err());
+    };
+    let rhs=f(x()).pow(2).add(&y().pow(2));
+    test(u.add(&v),rhs.clone(),true);
+    test(u.add(&v),f(x().pow(2)).add(&y().pow(2)),true);
+    test(u.sub(&v),rhs.clone(),false);
+    test(u.add(&v),rhs.add(&c(1)),false);
+    // Allowing xf(x) on the right would miss bounded sign choices.
+    test(u.add(&v),u.add(&y().pow(2)),false);
+}
+
+#[test]
+fn cofinite_checks_free_variable() {
+    let t=x().pow(2).sub(&c(1)).mul(&y()).add(&x());
+    let m=x().mul(&f(x()));
+    let test=|p:Poly,r:Poly,ok:bool| {
+        let mut k=Kernel::new(f(m.add(&f(p))),m.add(&r)).unwrap();
+        let ax=k.axiom();
+        let v=k.affine_cofinite(ROOT,ax);
+        assert_eq!(v.is_ok(),ok);
+        if let Ok(h)=v {
+            let z=f(c(0));
+            assert_eq!(*k.clause(h),cl(1,vec![Lit::eq(f(x()).sub(&f(c(1)).sub(&z).mul(&x())).sub(&z))]));
+        }
+        assert!(k_simple().affine_cofinite(ROOT,ax).is_err());
+    };
+    test(t.clone(),t.scale(&q(-3)),true);
+    test(t.clone(),t.add(&c(2)),false);
+    test(y().pow(2),y().pow(2),false);
+    test(f(y()),f(y()),false);
+    test(t,c(0),false);
+}
+
+#[test]
+fn algebraic_split_rejects_ambiguous_products() {
+    let k=Kernel::new(f(x().pow(3)),f(x()).pow(3)).unwrap();
+    assert!(k.verify_algebraic_split(x(),c(0)).unwrap().algebraic());
+    assert!(k.verify_rational_split(x(),c(0)).is_err());
+    assert!(k.verify_algebraic_split(x(),x()).is_err());
+    assert!(k.verify_algebraic_split(y(),c(0)).is_err());
+    let prod=Kernel::new(f(x().mul(&y())),f(x()).mul(&f(y()))).unwrap();
+    // A transcendental and its reciprocal multiply to an algebraic number.
+    assert!(prod.verify_algebraic_split(x(),c(0)).is_err());
+}
+
+#[test]
+fn bounded_choice_requires_separation() {
+    use fe_kernel::ArbPiece::{Choice,Fixed};
+    let m=x().mul(&f(x()));
+    let k=Kernel::new(f(m.add(&f(y()).pow(2))),m.add(&y().pow(2))).unwrap();
+    let mut pcs=vec![Fixed(x());5];
+    pcs[2]=Choice(x(),x().neg());
+    assert!(k.verify_arbitrary(vec![qf(-1,4),qf(-1,8)],pcs.clone()).is_ok());
+    // x=-1 with the sign flipped maps to -1 itself; not a solution.
+    assert!(k.verify_arbitrary(vec![q(-2),qf(-1,2)],pcs.clone()).is_err());
+    assert!(k.verify_arbitrary(vec![qf(1,8),qf(1,4)],pcs).is_err());
+}

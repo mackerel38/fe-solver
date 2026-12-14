@@ -278,6 +278,10 @@ fn premises(r: &Rule) -> Vec<Fact> {
         Rule::CauchyBounded { additive, bound } => vec![*additive, *bound],
         Rule::AffineXY { premise } | Rule::AffineFF { premise }
             | Rule::AffineSquareShift { premise } | Rule::AffineGraph { premise }
+            | Rule::AffineDilation { premise } | Rule::AffinePunctured { premise } | Rule::LinearTail { premise } | Rule::AffineCofinite { premise }
+            | Rule::AffineImage { premise }
+            | Rule::LinearScale { premise }
+            | Rule::LinearRay { premise }
             | Rule::AffineProduct { premise } | Rule::AffineOrbit { premise } => vec![*premise],
         Rule::AdditiveSquare { add, sq } => vec![*add, *sq],
         Rule::ImportLemma { premise, .. } => vec![*premise],
@@ -477,6 +481,34 @@ impl<'a> Ctx<'a> {
             ),
             Rule::AffineXY { premise } => format!(
                 "{} は f(xy + g(x)) = x f(y) + h(x) の型（g, h は x だけの式）であり、この型の解は 1 次関数に限るので",
+                self.lbl(*premise)
+            ),
+            Rule::AffineDilation { premise } => format!(
+                "{} に像倍率の補題を使う。x f(y) 型では像に含まれる半直線をずらした共通部分からアフィン性を得る。y f(x) 型ではグラフの自己同型の交換子が平行移動となる。共通不動点は平方項と両立せず、非零移動を共役または差分で全入力に拡張する。加法性を得た後、倍率の乗法性または平方の符号によりアフィン関数となるので",
+                self.lbl(*premise)
+            ),
+            Rule::LinearTail { premise } => format!(
+                "{} で混合積を零にすると非負域の像が上方半直線を含む。従って平方像が覆う半直線で f は下に有界で、出力の移動量は十分大きい正数を全てとれる。傾きが異なれば緩い移動を繰り返して急な移動を可能なだけ逆行すると下界に反する。よって半直線でアフィン、平方像の式の一次項と定数項から切片は零。非負域全体に拡げ、混合積と比較して",
+                self.lbl(*premise)
+            ),
+            Rule::AffineCofinite { premise } => format!(
+                "{} では有限個を除き内側の多項式が全実数を動くので f は全単射。混合積の差から一定傾きの移動群を得る。群が零なら有限個を除き反比例となり原式と矛盾。整数回平行移動した点で差分をとると群を保つ倍率環上で各実数が二次以下の整元となる。この環は体であり、真部分体なら正の二次無理元で共役が負になるものとその平方根が同じ二次拡大に属して矛盾。従って移動群は全実数となり",
+                self.lbl(*premise)
+            ),
+            Rule::AffinePunctured { premise } => format!(
+                "{} で x≠0 なら t=xy は任意の実数。両辺に f(t) をもつ型では像の半直線の重なりから切片が一致し、他の型ではグラフ点の二次式の差が平行移動になる。原点の欠落は整数回移動した点から一次差分で補い、極化行列の交換子と跡で全倍率を得る。どちらもアフィン関数に限るので",
+                self.lbl(*premise)
+            ),
+            Rule::AffineImage { premise } => format!(
+                "{} では像 S が全倍率の変換 t↦W(x)+dxt で保たれる。倍率 −1 の変換で移動を反転でき、逆倍率を合成すれば各非零倍率の逆写像も S を保つ。非零移動があれば共役により全移動を得る。なければ交換子が自明で、倍率 −1 の変換の不動点 p が共通となる。x≠0 で W(x)=p(1−dx) だが、偶関数型では p=0 で非定数なら S=ℝ、共通因子型では x=1/d で左辺が定数となり矛盾。よって定数解を除き全射で、x=1 で像の値を自由に動かせるからアフィン関数となるので",
+                self.lbl(*premise)
+            ),
+            Rule::LinearScale { premise } => format!(
+                "{} で混合倍率 G(x)=ax+b f(x) を用いる。線形な退化例を除き、一方を固定して全射、同じ値を取る二点を比較して単射となる。f(G(x)t) が変数分離し G は全射だから F=f/f(1) は乗法的。G(x)/G(1) は恒等写像または F の逆写像で乗法的だが、x と F(x) の非自明な一次結合なので平方の保存から F(x)=x。よって線形となるので",
+                self.lbl(*premise)
+            ),
+            Rule::LinearRay { premise } => format!(
+                "{} に半直線と混合積の補題を使う。平方に平方が対応する型は半直線の切片を比較する。混合積に対応する型では、半直線上の移動の横成分は、二重の移動または積の差分から全実数となり、加法関数に帰着する。整数倍の比較と偏極または移動の傾きから線形となり、原点も元の式で決まるので",
                 self.lbl(*premise)
             ),
             Rule::AffineOrbit { premise } => format!(
@@ -697,6 +729,7 @@ fn piece_within(g: &Poly, pc: &fe_kernel::ArbPiece, lo: &Option<Q>, hi: &Option<
     use fe_kernel::ArbPiece;
     use num_traits::{Signed, Zero};
     match pc {
+        ArbPiece::LogMap { .. } => false,
         ArbPiece::Fixed(h) => h == g,
         ArbPiece::Free => true,
         ArbPiece::Choice(a, b) => a == g || b == g,
@@ -872,8 +905,13 @@ pub fn fmt_arb(fam: &fe_kernel::ArbFamily) -> String {
     let n = Names::plain();
     let br = fam.breaks();
     let pcs = fam.pieces();
+    if let [ArbPiece::LogMap {scale,bound,projection}] = pcs {
+        return format!("f(0)=0、t≠0 で f(t)=({}) sgn(t) exp(A(log|t|))。A は 1 から {} までの自然数の対数を固定する任意の有理線形{}",
+                       scale,bound,if *projection {"射影（A²=A）"} else {"対合（A²=I）"});
+    }
     let desc = |p: &ArbPiece| -> (bool, String) {
         match p {
+            ArbPiece::LogMap { .. } => unreachable!(),
             ArbPiece::Fixed(g) => (true, fmt_poly(g, &n)),
             ArbPiece::Free => (false, "任意の値".into()),
             ArbPiece::NonNeg => (false, "0 以上の任意の値".into()),
@@ -942,11 +980,15 @@ pub fn fmt_arb(fam: &fe_kernel::ArbFamily) -> String {
 
 /// 任意の区間をもつ族による病的な解の存在の説明（検証核の検証 verify_arbitrary の内容）
 pub fn render_arb_exist(_k: &Kernel, fam: &fe_kernel::ArbFamily) -> String {
+    if let [fe_kernel::ArbPiece::LogMap {projection,..}] = fam.pieces() {
+        return format!("【病的な解の存在】\n{}。\n倍率を除いた関数を χ とすると、χ は零も含めて乗法的で χ(χ(t))={}。χ の引数を内側から単項式に整理し、係数は分子・分母が固定範囲内なので不変、変数には乗法性と合成則を使う。x,y,χ(x),χ(y) の多項式として両辺は一致する。固定する有限個の対数の張る空間の基底を実数のハメル基底に延長し、残りの各基底元ごとに保存または{}を選べる。解は連続体濃度を超え、有限区分多項式で表せないものを含む。全解の決定ではない。\n",
+            fmt_arb(fam), if *projection {"χ(t)"} else {"t"}, if *projection {"零化"} else {"符号反転"});
+    }
     format!(
         "【病的な解の存在】\n{} は、任意に選べる区間での値をどのように選んでも解である。\n\
          x, y の符号（負・0・正）で場合を分け、f の各引数が属する区間を符号から決めて（決まらなければ区間ごとに分けて）f を展開し、\
          任意に選べる区間での値 f(t) は引数 t ごとに独立な記号（0 以上・0 以下などの制約つき、各点の選択は 2 通りに分ける）として、\
-         どの場合も左辺と右辺が恒等的に一致することを確かめた。\n\
+         有界区間では変数の絶対値を端点で抑えた単項式評価も使い、両立しない条件を除いて両辺が恒等的に一致することを確かめた。\n\
          任意に選べる点は無数にあるので、この族は区分的な式で書けない解（各点の選び方がルベーグ可測でないものなど）を含む。\n\
          ほかに解があるかどうかは示せていない。\n",
         fmt_arb(fam)
@@ -956,11 +998,17 @@ pub fn render_arb_exist(_k: &Kernel, fam: &fe_kernel::ArbFamily) -> String {
 /// 有理数と無理数で式を変える族の表示
 pub fn fmt_qsplit(fam: &fe_kernel::QsFamily) -> String {
     let n = Names::plain();
+    if fam.algebraic() {
+        return format!("f(x) = {}（x が実代数的数）, {}（x が超越数）",fmt_poly(fam.g_rat(),&n),fmt_poly(fam.g_irr(),&n));
+    }
     format!("f(x) = {}（x が有理数）, {}（x が無理数）", fmt_poly(fam.g_rat(), &n), fmt_poly(fam.g_irr(), &n))
 }
 
 /// 有理数と無理数で式を変える族による病的な解の存在の説明（検証核の検証 verify_rational_split の内容）
 pub fn render_qsplit_exist(_k: &Kernel, fam: &fe_kernel::QsFamily) -> String {
+    if fam.algebraic() {
+        return format!("【病的な解の存在】\n{} は解である。実代数的数は体をなし、超越数に代数的係数の非定数多項式を適用した値は超越数である（代数性の推移律）。変数の所属で場合分けし、内側から引数の所属を判定する。判定不能なら両方を調べ、条件が矛盾する場合を除いて両辺の差が恒等的に零となる。二つの集合はともに稠密で、二式の一致する点は有限個なので区分多項式では書けない。全解の決定ではない。\n",fmt_qsplit(fam));
+    }
     format!(
         "【病的な解の存在】\n{} は解である。\n\
          各変数が有理数か無理数かで場合を分け、f の各引数が有理数か無理数かを内側から決めて f を展開すると、\

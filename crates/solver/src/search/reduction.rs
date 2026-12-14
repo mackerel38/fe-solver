@@ -117,6 +117,16 @@ impl Searcher {
                     self.e.add_fact(st, r)?;
                     return Ok(());
                 }
+                if let Ok(r) = self.e.k.linear_scale(st.b, u) {
+                    self.bump("linear_scale");
+                    self.e.add_fact(st, r)?;
+                    return Ok(());
+                }
+                if let Ok(r) = self.e.k.linear_ray(st.b, u) {
+                    self.bump("linear_ray");
+                    self.e.add_fact(st, r)?;
+                    return Ok(());
+                }
                 if let Ok(r) = self.e.k.affine_orbit(st.b, u) {
                     // アフィン性で原式を書き換える前に、平方の値域と
                     // 平方完成で得られる直接の制約も残す。
@@ -127,6 +137,52 @@ impl Searcher {
                     if self.closed(st) { return Ok(()); }
                     self.bump("affine_orbit");
                     self.e.add_fact(st, r)?;
+                    return Ok(());
+                }
+                if let Ok(r) = self.e.k.affine_image(st.b, u) {
+                    self.bump("affine_image");
+                    self.e.add_fact(st, r)?;
+                    return Ok(());
+                }
+                if let Ok(r) = self.e.k.affine_dilation(st.b, u) {
+                    self.bump("affine_dilation");
+                    self.e.add_fact(st, r)?;
+                    return Ok(());
+                }
+                if let Ok(r) = self.e.k.affine_punctured(st.b, u) {
+                    self.bump("affine_punctured");
+                    self.e.add_fact(st, r)?;
+                    return Ok(());
+                }
+                if let Ok(r) = self.e.k.linear_tail(st.b,u) {
+                    // Preserve direct zero-value consequences before the
+                    // linear rewrite eliminates f(f(0)^2) and its variants.
+                    let z=Poly::zero();
+                    for (sub,n) in [(vec![z.clone(),z.clone()],0),
+                                    (vec![x(),z.clone()],1),(vec![z,x()],1)] {
+                        let v=self.e.k.instantiate(st.b,u,sub,n)?;
+                        self.e.add_fact(st,v)?;
+                        if self.closed(st) {return Ok(());}
+                    }
+                    self.value_lemmas(st)?;
+                    if !self.closed(st) {self.apply_cond_injectivity(st)?;}
+                    if self.closed(st) {return Ok(());}
+                    self.bump("linear_tail");
+                    self.e.add_fact(st,r)?;
+                    return Ok(());
+                }
+                if let Ok(r) = self.e.k.affine_cofinite(st.b,u) {
+                    // Capture explicit periods from composing the
+                    // one-variable slices before rewriting f globally.
+                    for sub in [vec![Poly::one(),x()],vec![x(),Poly::one()]] {
+                        let v=self.e.k.instantiate(st.b,u,sub,1)?;
+                        self.e.add_fact(st,v)?;
+                        if self.closed(st) {return Ok(());}
+                    }
+                    self.self_compose_rules(st)?;
+                    if self.closed(st) {return Ok(());}
+                    self.bump("affine_cofinite");
+                    self.e.add_fact(st,r)?;
                     return Ok(());
                 }
                 if let Ok(r) = self.e.k.affine_graph(st.b, u) {

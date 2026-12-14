@@ -32,11 +32,14 @@ use num_traits::{One, Zero};
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct QsFamily {
     pub(crate) kernel: u64,
+    pub(crate) algebraic: bool,
     pub(crate) g_rat: Poly,
     pub(crate) g_irr: Poly,
 }
 
 impl QsFamily {
+    /// true: g_rat and g_irr refer to real algebraic and transcendental inputs.
+    pub fn algebraic(&self) -> bool { self.algebraic }
     /// 有理数での式 g₁(x)
     pub fn g_rat(&self) -> &Poly {
         &self.g_rat
@@ -87,7 +90,7 @@ fn related(v: &Poly, w: &Poly, rat: &[bool]) -> bool {
 
 /// 引数 v が有理数かの判定（2 の (a)(d)(b)(c)）。返り値は (有理数か, 条件 r) の可能性の一覧。
 /// rat[i] は変数 i が有理数か、known は内側で判定済みの引数。v は変数だけの多項式でなければならない。
-fn classify(v: &Poly, rat: &[bool], known: &[(Poly, bool)]) -> Option<Vec<(bool, Option<Poly>)>> {
+fn classify(algebraic: bool, v: &Poly, rat: &[bool], known: &[(Poly, bool)]) -> Option<Vec<(bool, Option<Poly>)>> {
     let mut irr: Vec<u32> = Vec::new();
     for (m, _) in v.terms() {
         for (a, _) in m.factors() {
@@ -108,6 +111,20 @@ fn classify(v: &Poly, rat: &[bool], known: &[(Poly, bool)]) -> Option<Vec<(bool,
     // (d)
     if let Some((_, r)) = known.iter().find(|(w, _)| related(v, w, rat)) {
         return Some(vec![(*r, None)]);
+    }
+    // Over the field of real algebraic numbers a nonconstant polynomial
+    // in one transcendental u is transcendental, since algebraicity is
+    // transitive. A pure u^n term whose coefficient cannot cancel certifies
+    // nonconstancy after all other variables have been specialized.
+    if algebraic && irr.len()==1 {
+        let u=Atom::Var(irr[0]);
+        for (m,_) in v.terms() {
+            let [(a,e)]=m.factors() else { continue };
+            if a==&u && *e>0 && v.terms().iter().filter(|(w,_)|
+                w.factors().iter().any(|(b,d)| *b==u && d==e)).count()==1 {
+                return Some(vec![(false,None)]);
+            }
+        }
     }
     // (b): v = r·u + s
     if irr.len() == 1 {
@@ -140,7 +157,7 @@ fn classify(v: &Poly, rat: &[bool], known: &[(Poly, bool)]) -> Option<Vec<(bool,
 }
 
 /// 多項式 p の f を族で展開した場合の一覧
-fn expand(p: &Poly, rat: &[bool], g1: &Poly, g2: &Poly, budget: &mut usize) -> Option<Vec<Case>> {
+fn expand(algebraic: bool, p: &Poly, rat: &[bool], g1: &Poly, g2: &Poly, budget: &mut usize) -> Option<Vec<Case>> {
     let mut acc = vec![Case { value: Poly::zero(), marks: vec![], zeros: vec![] }];
     for (m, c) in p.terms() {
         let mut mcases = vec![Case { value: Poly::constant(c.clone()), marks: vec![], zeros: vec![] }];
@@ -149,8 +166,8 @@ fn expand(p: &Poly, rat: &[bool], g1: &Poly, g2: &Poly, budget: &mut usize) -> O
                 Atom::Var(_) => vec![Case { value: Poly::from_atom(a.clone()), marks: vec![], zeros: vec![] }],
                 Atom::F(arg) => {
                     let mut out = Vec::new();
-                    for ac in expand(arg, rat, g1, g2, budget)? {
-                        for (is_rat, zero) in classify(&ac.value, rat, &ac.marks)? {
+                    for ac in expand(algebraic,arg, rat, g1, g2, budget)? {
+                        for (is_rat, zero) in classify(algebraic,&ac.value, rat, &ac.marks)? {
                             let g = if is_rat { g1 } else { g2 };
                             let mut c2 = ac.clone();
                             c2.marks.push((ac.value.clone(), is_rat));
@@ -240,7 +257,7 @@ fn is_x_poly(g: &Poly) -> bool {
 }
 
 /// 族が方程式 lhs = rhs の解であることを確かめる
-pub(crate) fn verify(lhs: &Poly, rhs: &Poly, g1: &Poly, g2: &Poly) -> Result<(), String> {
+pub(crate) fn verify(algebraic:bool, lhs: &Poly, rhs: &Poly, g1: &Poly, g2: &Poly) -> Result<(), String> {
     if !is_x_poly(g1) || !is_x_poly(g2) {
         return Err("有理数・無理数での式は x の有理数係数の多項式でなければならない".into());
     }
@@ -264,7 +281,7 @@ pub(crate) fn verify(lhs: &Poly, rhs: &Poly, g1: &Poly, g2: &Poly) -> Result<(),
     for bits in 0..(1u32 << n) {
         let rat: Vec<bool> = (0..n).map(|i| bits & (1 << i) != 0).collect();
         let mut budget = 20000usize;
-        let cases = expand(&d, &rat, g1, g2, &mut budget).ok_or("場合が多すぎる")?;
+        let cases = expand(algebraic,&d, &rat, g1, g2, &mut budget).ok_or("場合が多すぎる")?;
         for c in &cases {
             if !case_ok(c, &rat) {
                 let desc: Vec<&str> = rat.iter().map(|&r| if r { "有理数" } else { "無理数" }).collect();

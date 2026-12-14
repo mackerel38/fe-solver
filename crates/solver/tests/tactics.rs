@@ -174,6 +174,7 @@ fn tactic_arbitrary_family() {
             ArbPiece::NonNeg => "NonNeg",
             ArbPiece::NonPos => "NonPos",
             ArbPiece::Choice(_, _) => "Choice",
+            ArbPiece::LogMap { .. } => "LogMap",
             ArbPiece::Fixed(_) => "Fixed",
         };
         assert_eq!(kind, want, "{}", eq);
@@ -591,5 +592,148 @@ fn tactic_affine_orbit() {
         assert!(out.stats.iter().any(|(k,n)| k=="affine_orbit" && *n>0),"{eq}");
         assert!(out.families.iter().any(|f| f.template()==&Poly::var(0)),"{eq}");
         check_families(eq,&l,&r,&out);
+    }
+}
+
+#[test]
+fn tactic_linear_ray() {
+    for eq in [
+        "f(3*x^2 + 5*f(y^2)) = 3*x^2 + 5*y*f(y)",
+        "f(7*y^2 - 3*f(x^2)) = 7*y^2 - 3*x*f(x)",
+        "f(4*x^2 + 7*f(y^2)) = 4*x*f(x) + 7*y^2",
+        "f(5*y^2 - 2*f(x^2)) = 5*y*f(y) - 2*x^2",
+        "f(3*x^2 + 8*f(y)) = 3*x*f(x) + 8*f(y)",
+        "f(9*y^2 - 5*f(x)) = 9*y*f(y) - 5*f(x)",
+    ] {
+        let (l,r,out) = run(eq,4);
+        assert_eq!(out.status,"complete","{eq}");
+        assert!(out.stats.iter().any(|(k,n)| k=="linear_ray" && *n>0),"{eq}");
+        assert!(out.families.iter().any(|f| f.template()==&Poly::var(0)),"{eq}");
+        check_families(eq,&l,&r,&out);
+    }
+}
+
+#[test]
+fn tactic_linear_scale() {
+    for (eq,expected) in [
+        ("f(3*x*f(y) + 5*f(x)*f(y)) = 8*x*f(y)","complete"),
+        ("f(7*y*f(x) - 3*f(x)*f(y)) = 4*x*f(y)","complete"),
+        ("f(4*x*f(y) + 7*f(x)*f(y)) = 8*x*y + 3*x*f(y)","complete"),
+        ("f(2*y*f(x) + 3*f(y)*f(x)) = 5*x*y","complete"),
+        // 無理数の傾きもあるので有理数解だけで完了してはいけない。
+        ("f(4*x*f(y) + 7*f(x)*f(y)) = 2*x*y + 9*x*f(y)","partial"),
+        ("f(5*y*f(x) - 2*f(y)*f(x)) = 3*x*y","partial"),
+    ] {
+        let (l,r,out) = run(eq,4);
+        assert_eq!(out.status,expected,"{eq}");
+        assert!(out.stats.iter().any(|(k,n)| k=="linear_scale" && *n>0),"{eq}");
+        assert!(out.families.iter().chain(out.found.iter()).any(|f| f.template()==&Poly::var(0)),"{eq}");
+        check_families(eq,&l,&r,&out);
+    }
+}
+
+#[test]
+fn tactic_affine_image() {
+    for eq in [
+        "f(3*x + 4*f(x)*f(y)) = 3*f(x)+4*x*f(y)",
+        "f(5*y^2+3*f(y)*f(x))=5*y^2+3*y*f(x)",
+        "f(7*y - 2*f(y)*f(x)) = 7*f(y)-2*y*f(x)",
+    ] {
+        let (l,r,out) = run(eq,3);
+        assert_eq!(out.status,"complete","{eq}");
+        assert!(out.stats.iter().any(|(k,n)| k=="affine_image" && *n>0),"{eq}");
+        assert!(out.families.iter().any(|f| f.template()==&Poly::var(0)),"{eq}");
+        check_families(eq,&l,&r,&out);
+    }
+}
+
+#[test]
+fn tactic_log_map() {
+    for eq in [
+        "f(3*x*y)=3*f(x)*f(y)",
+        "f(3*f(y*x))=3*f(y)*f(x)",
+        "f(5*f(x)*f(y))=5*x*y",
+        "f(3*x*y)=6*f(x)*f(y)",
+    ] {
+        let (l,r,out) = run(eq,1);
+        assert_eq!(out.status,"special_exist","{eq}");
+        let fam=out.arb_found.unwrap();
+        assert!(matches!(fam.pieces(),[fe_kernel::ArbPiece::LogMap {..}]));
+        Kernel::new(l,r).unwrap().verify_arbitrary(vec![],fam.pieces().to_vec()).unwrap();
+    }
+}
+
+#[test]
+fn tactic_affine_dilation() {
+    for eq in [
+        "f(3*x^2+5*x*f(y))=3*x^2+5*f(x)*f(y)",
+        "f(7*f(y)^2-3*y*f(x))=7*y^2-3*f(x)*f(y)",
+        "f(4*x*f(x)+7*y*f(x))=4*x^2+7*f(x)*f(y)",
+        "f(6*f(y)^2+5*x*f(y))=6*y^2+5*f(y)*f(x)",
+        "f(2*y^2-5*x*f(y))=2*f(y)^2-5*f(y)*f(x)",
+        "f(5*x^2+4*y*f(x))=5*f(x)^2+4*f(x)*f(y)",
+    ] {
+        let (l,r,out)=run(eq,3);
+        assert_eq!(out.status,"complete","{eq}");
+        assert!(out.stats.iter().any(|(k,n)| k=="affine_dilation" && *n>0),"{eq}");
+        assert!(out.families.iter().any(|f| f.template()==&Poly::var(0)),"{eq}");
+        check_families(eq,&l,&r,&out);
+    }
+}
+
+#[test]
+fn tactic_affine_punctured() {
+    for eq in [
+        "f(3*x*f(x)+2*f(x*y))=3*x^2+2*f(x*y)",
+        "f(5*y*f(y)-3*f(x*y))=5*y^2-3*f(x*y)",
+        "f(4*f(x)^2+7*x*y)=4*x*f(x)+7*f(x*y)",
+        "f(8*f(y)^2-5*x*y)=8*y*f(y)-5*f(x*y)",
+    ] {
+        let (l,r,out)=run(eq,3);
+        assert_eq!(out.status,"complete","{eq}");
+        assert!(out.stats.iter().any(|(k,n)| k=="affine_punctured" && *n>0),"{eq}");
+        assert!(out.families.iter().any(|f| f.template()==&Poly::var(0)),"{eq}");
+        check_families(eq,&l,&r,&out);
+    }
+}
+
+#[test]
+fn tactic_tail_and_cofinite() {
+    for (method,eq) in [
+        ("linear_tail","f(3*x*f(x)+5*f(y)^2)=3*f(x)^2+5*y^2"),
+        ("linear_tail","f(2*y*f(y)+7*f(x)^2)=2*f(y^2)+7*x^2"),
+        ("linear_tail","f(4*x*f(x)+3*f(y)^2)=4*x^2+3*y^2"),
+        ("affine_cofinite","f(3*x*f(x)+f((x^2-1)*y))=3*x*f(x)+(x^2-1)*y"),
+        ("affine_cofinite","f(-2*y*f(y)+f(3*x*y+y))=-2*y*f(y)+3*x*y+y"),
+    ] {
+        let (l,r,out)=run(eq,3);
+        assert_eq!(out.status,"complete","{eq}");
+        assert!(out.stats.iter().any(|(k,v)|k==method && *v>0),"{eq}");
+        assert!(out.families.iter().any(|g| g.template()==&Poly::var(0)));
+        check_families(eq,&l,&r,&out);
+    }
+}
+
+#[test]
+fn tactic_algebraic_and_bounded() {
+    for (rule,eq) in [
+        ("algebraic_split","f(3*f(x^2)+5*f(y^2))=3*x*f(x)+5*f(y)^2"),
+        ("algebraic_split","f(3*f(y^2)+2*f(x^2))=3*y*f(y)+2*f(x)^2"),
+        ("bounded_choice","f(2*x*f(x)+3*f(y)^2)=2*x*f(x)+3*y^2"),
+        ("bounded_choice","f(3*y*f(y)+5*f(x)^2)=3*y*f(y)+5*x^2"),
+    ] {
+        let (l,r,out)=run(eq,1);
+        assert_eq!(out.status,"special_exist","{eq}");
+        assert!(out.stats.iter().any(|(k,v)|k==rule && *v>0),"{eq}");
+        check_families(eq,&l,&r,&out);
+        let fresh=Kernel::new(l,r).unwrap();
+        if rule=="algebraic_split" {
+            let f=out.alg_found.unwrap();
+            assert!(f.algebraic());
+            fresh.verify_algebraic_split(f.g_rat().clone(),f.g_irr().clone()).unwrap();
+        } else {
+            let f=out.arb_found.unwrap();
+            fresh.verify_arbitrary(f.breaks().to_vec(),f.pieces().to_vec()).unwrap();
+        }
     }
 }

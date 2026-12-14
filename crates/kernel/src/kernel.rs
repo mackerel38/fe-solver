@@ -71,6 +71,13 @@ pub enum Rule {
     AffineSquareShift { premise: Fact },
     AffineGraph { premise: Fact },
     AffineProduct { premise: Fact },
+    AffineDilation { premise: Fact },
+    AffinePunctured { premise: Fact },
+    LinearTail { premise: Fact },
+    AffineCofinite { premise: Fact },
+    AffineImage { premise: Fact },
+    LinearScale { premise: Fact },
+    LinearRay { premise: Fact },
     AffineOrbit { premise: Fact },
     AdditiveSquare { add: Fact, sq: Fact },
     ImportLemma { premise: Fact, lemma: std::rc::Rc<Kernel> },
@@ -1008,6 +1015,442 @@ impl Kernel {
         Ok(self.push(out, target, Rule::AffineOrbit { premise }))
     }
 
+    /// 半直線と混合積の補題。a,b,c,d は非零有理数。t=x², s=y²。
+    /// I. f(at+b f(s))=ct+d y f(y), a>0。
+    /// 半直線の重なりから各切片が等しい。m=c/a として
+    /// d y f(y)=mb(f(s)−f(0))。大きい正の y で f(y)=my+e を代入し
+    /// 係数を比較すれば d=mb,e=f(0)=0。y=0 の半直線から全域へ戻せる。
+    ///
+    /// II. f(at+b f(s))=cx f(x)+ds, a>0,c≠2a。
+    /// s=0 と比較。十分大きな u における f(u+h)=f(u)+k という移動の群に
+    /// (b(f(s)−f(0)),ds) がある。どの移動についても大きい s と s+h で差を
+    /// 取れば (bk,dh) も群に入る。よって横成分は全実数（縦成分の差は全実数）。
+    /// この議論で使った移動は最初の組とその差だけ。最初の組は始点が bf(0)
+    /// 以上なら有効なので、正方向を先、負方向を後に使い、両端が bf(0) 以上なら
+    /// 全ての移動が有効。縦成分は横成分の加法関数 F。従って f(u)=F(u)+e
+    /// (u≥bf(0)) かつ aF(x²)=cx f(x)。任意の x>0 を大きな整数倍にして
+    /// 一次項と二次項を比べ e=0、aF(x²)=cx F(x)。x+1 で偏極し
+    /// (2a−c)F(x)=cx F(1)。よって f は原点以外で線形。F≡0 は ds と矛盾、
+    /// f(bf(0))=0 より f(0)=0。
+    ///
+    /// III. f(at+b f(y))=cx f(x)+d f(y), a>0。r=d/b。
+    /// H={h:十分大きい u で f(u+h)=f(u)+rh} は加法群。
+    /// b(f(y)−f(z))∈H。よって bc(x f(x)−z f(z))∈H。h∈H と大きい x,z で
+    /// 両変数を h ずらし差をとると bc h(f(x)−f(z)+r(x−z))∈H。
+    /// x をさらに h'∈H ずらすと 2cd hh'∈H。h'=b(f(x)−f(z)) を使って
+    /// 分母を払い（有理数倍の閉性は仮定しない）非零 h があれば H=R。
+    /// 従って f は半直線上で傾き r（II 同様、生成移動の始点については下記）。
+    /// 実際 H の代わりに b(f(y)−f(z)) で生成する群を用いても上の議論は
+    /// 全て同じである。基準を z=0 として II と同じ順序で移動できる。
+    /// y=0 より cx f(x)=ra x² なので原点以外で非零線形、元の式の引数に
+    /// 0 を実現し f(0)=0。群が零なら定数関数で、式から零関数。
+    pub fn linear_ray(&mut self, target: BranchId, premise: Fact) -> R<Fact> {
+        self.check_branch(target)?;
+        let cl = self.premise(premise, target)?;
+        if cl.nvars() != 2 || cl.lits().len() != 1 || cl.lits()[0].rel() != Rel::Eq
+            || !Self::ray_form(cl.lits()[0].poly())
+        {
+            return Err("半直線と混合積の条件外".into());
+        }
+        let x = Poly::var(0);
+        let eq = Poly::f(x.clone()).sub(&Poly::f(Poly::one()).mul(&x));
+        let out = Clause::new(1, vec![Lit::eq(eq)])?;
+        Ok(self.push(out, target, Rule::LinearRay { premise }))
+    }
+
+    fn ray_form(p: &Poly) -> bool {
+        // 各単項式の係数を取得した上で全項数も検査。残りの項を無視しない。
+        fn coef(t: &Poly, w: &Poly) -> Option<Q> {
+            t.terms().iter().find(|(m,_)| *m == w.terms()[0].0).map(|(_,a)| a.clone())
+        }
+        if p.terms().len() != 3 { return false; }
+        for (m, lam) in p.terms() {
+            let [(Atom::F(arg), 1)] = m.factors() else { continue };
+            if arg.terms().len() != 2 { continue; }
+            let rhs = Poly::f((**arg).clone()).sub(&p.scale(&(Q::one() / lam)));
+            for (i,j) in [(0,1),(1,0)] {
+                let (x,y) = (Poly::var(i),Poly::var(j));
+                let Some(a) = coef(arg,&x.pow(2)) else { continue };
+                if a <= Q::zero() { continue; }
+                let fy = Poly::f(y.clone());
+                let mixed = coef(&rhs,&x.mul(&Poly::f(x.clone())));
+                if coef(arg,&Poly::f(y.pow(2))).is_some() {
+                    if coef(&rhs,&x.pow(2)).is_some() && coef(&rhs,&y.mul(&fy)).is_some() {
+                        return true;
+                    }
+                    if mixed.is_some_and(|c| c != &a+&a) && coef(&rhs,&y.pow(2)).is_some() {
+                        return true;
+                    }
+                } else if coef(arg,&fy).is_some() && mixed.is_some() && coef(&rhs,&fy).is_some() {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    /// G(x)=ax+b f(x) (ab≠0) とする。f(G(x)f(y)) が
+    /// I: x(cy+d f(y)) または II: c f(x)y（c≠0）なら f は線形。
+    /// I の第二因子が恒等的に零なら結論は直ちに従う（c,d 同時零は除外）。
+    /// II の零関数も除く。すると片方を固定して f は全射。
+    /// I で c=0 なら f(G(1)t)=dt が全 t で成立し線形。
+    /// それ以外は同じ f(y) をもつ二点を比較し f は単射。f(y)=0 と
+    /// 右辺の第一因子が零になる x を使い f(0)=0。
+    /// f(G(x)t)=U(x)V(t) (U=x または f(x))。V(1)≠0（零なら G≡0 で矛盾）。
+    /// f(G(x))=U(x)V(1) から G は全射。よって F=f/f(1) は乗法的な全単射。
+    /// II は F(G(x))=F(G(1))F(x) より G(x)=G(1)x。
+    /// I は G(x)/G(1)=F⁻¹(x) も乗法的。ところが左辺は αx+βF(x)
+    /// (αβ≠0, α+β=1) なので平方の保存から αβ(x−F(x))²=0。
+    pub fn linear_scale(&mut self, target: BranchId, premise: Fact) -> R<Fact> {
+        self.check_branch(target)?;
+        let cl = self.premise(premise, target)?;
+        if cl.nvars() != 2 || cl.lits().len() != 1 || cl.lits()[0].rel() != Rel::Eq
+            || !Self::scale_form(cl.lits()[0].poly())
+        {
+            return Err("混合倍率の条件外".into());
+        }
+        let x = Poly::var(0);
+        let eq = Poly::f(x.clone()).sub(&Poly::f(Poly::one()).mul(&x));
+        let out = Clause::new(1, vec![Lit::eq(eq)])?;
+        Ok(self.push(out, target, Rule::LinearScale { premise }))
+    }
+
+    fn scale_form(p: &Poly) -> bool {
+        for (m, lam) in p.terms() {
+            let [(Atom::F(arg), 1)] = m.factors() else { continue };
+            if arg.terms().len() != 2 { continue; }
+            let rhs = Poly::f((**arg).clone()).sub(&p.scale(&(Q::one() / lam)));
+            if rhs.is_zero() { continue; }
+            for (i,j) in [(0,1),(1,0)] {
+                let (x,y) = (Poly::var(i),Poly::var(j));
+                let (fx,fy) = (Poly::f(x.clone()),Poly::f(y.clone()));
+                let allowed = |q: &Poly, u: &Poly, v: &Poly| {
+                    q.terms().iter().all(|(m,_)| *m == u.terms()[0].0 || *m == v.terms()[0].0)
+                };
+                if allowed(arg,&x.mul(&fy),&fx.mul(&fy))
+                    && (allowed(&rhs,&x.mul(&y),&x.mul(&fy)) || rhs.monic()==fx.mul(&y))
+                {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    /// f(G(x)+B(x)f(y))=W(x)+d x f(y), d≠0。S=f(R) に対し
+    /// U_r(t)=W(r/d)+rt は S を S に写す。S が一点なら既にアフィン。
+    /// 非零の片方向の移動があれば U_{-1} で逆向きも得る。任意の r≠0 で
+    /// U_r U_{1/r} は移動なので逆移動も使え、U_r は S 上全単射。
+    /// よって共役で任意の倍率の移動があり S=R。S が真部分集合なら
+    /// 全ての U_r (r≠0) は可換（交換子は移動）、特に U_{-1} の唯一の
+    /// 不動点 p を保つ。従って W(x)=p(1−dx) (x≠0)。
+    /// (i) W が偶なら p=0 で W≡0 (x≠0)。S は全非零実数を含む。
+    /// W(0)=0 も要求するので U_0 から 0∈S となり矛盾。
+    /// (ii) W が x^n f(x)^m の非零倍 (m>0)、B が f(x) で割れるなら
+    /// W(1/d)=0 より B(1/d)=0。原式右辺が定数でなく矛盾。
+    /// S=R なら x=1 で f(G(1)+B(1)t)=W(1)+dt が全実数 t で成立しアフィン。
+    pub fn affine_image(&mut self, target: BranchId, premise: Fact) -> R<Fact> {
+        self.check_branch(target)?;
+        let cl = self.premise(premise, target)?;
+        if cl.nvars() != 2 || cl.lits().len() != 1 || cl.lits()[0].rel() != Rel::Eq
+            || !Self::image_form(cl.lits()[0].poly())
+        {
+            return Err("像のアフィン変換の条件外".into());
+        }
+        let x = Poly::var(0);
+        let f0 = Poly::f(Poly::zero());
+        let slope = Poly::f(Poly::one()).sub(&f0);
+        let eq = Poly::f(x.clone()).sub(&slope.mul(&x)).sub(&f0);
+        let out = Clause::new(1, vec![Lit::eq(eq)])?;
+        Ok(self.push(out, target, Rule::AffineImage { premise }))
+    }
+
+    fn image_form(p: &Poly) -> bool {
+        for (m, lam) in p.terms() {
+            let [(Atom::F(arg), 1)] = m.factors() else { continue };
+            if arg.vars().len() != 2 { continue; }
+            let rhs = Poly::f((**arg).clone()).sub(&p.scale(&(Q::one()/lam)));
+            for (i,j) in [(0,1),(1,0)] {
+                let (x,y) = (Poly::var(i),Poly::var(j));
+                let fy = Poly::f(y.clone());
+                let term = x.mul(&fy);
+                let Some((_,d)) = rhs.terms().iter().find(|(u,_)| *u == term.terms()[0].0) else { continue };
+                let w = rhs.sub(&term.scale(d));
+                if w.vars().contains(&j) { continue; }
+                let at = |v: Poly| arg.transform(&mut |a| match a {
+                    Atom::F(u) if *u==y => v.clone(),
+                    _ => Poly::from_atom(a),
+                });
+                let g = at(Poly::zero());
+                let b = at(Poly::one()).sub(&g);
+                if g.vars().contains(&j) || b.vars().contains(&j) || g.add(&b.mul(&fy)) != **arg {
+                    continue;
+                }
+                if w.subst_vars(&[Poly::zero(),Poly::zero()]).is_zero()
+                    && w.subst_vars(&[Poly::var(0).neg(),Poly::var(1).neg()]) == w {
+                    return true;
+                }
+                let fx = Poly::f(x.clone());
+                let has_fx = |u: &crate::poly::Mono| u.factors().iter().any(|(a,_)| matches!(a,Atom::F(z) if **z==x));
+                if let [(u,_)] = w.terms() {
+                    if has_fx(u) && u.factors().iter().all(|(a,_)| {
+                        let v = Poly::from_atom(a.clone());
+                        v == x || v == fx
+                    }) && b.terms().iter().all(|(t,_)| has_fx(t)) { return true; }
+                }
+            }
+        }
+        false
+    }
+
+
+    /// f(G(x)+b V)=H(x)+d f(x)f(y)。a,b,c,d は全て非零有理数。
+    /// (I) V=x f(y), H=c x², G=a x² または a f(x)²。
+    /// 非定数なら x=0 より f(0)=0。y=0 で f(G(x))=cx²、像は c[0,∞) を含む。
+    /// bxc が a と逆符号の x について f は G(x) から 0 を通り先に延びる
+    /// 半直線上でアフィン。重なりから同じ直線、傾きは非零。f(G(x)) が非有界
+    /// なので G(x) も非有界であり、全域でアフィン。
+    ///
+    /// 以下 V=y f(x)。s=f(x)≠0 なら T_x(u,v)=(G(x)+bsu,H(x)+dsv) は
+    /// グラフの自己同型。グラフの平行移動群 Γ の横成分 L は共役で bs 倍に閉じる。
+    /// 任意の二つの T の順序を交換した差は移動、縦成分が全て零なら、
+    /// 出力軸の変換は可換で、倍率1でないものがあれば共通不動点 q がある。
+    /// (II) H=c x², G=a x² または f(x) の倍数（x のみの式）。
+    /// y=0 より c x²=s'−ds f(0) (s' は像の元)、従って像は無限。
+    /// 共通不動点があれば s≠0 で c x²=q(1−ds)。s=0 の点は有限：
+    /// G が f(x) の倍数なら c x²=f(0)、G=a x² なら x≠0 で
+    /// f(a x²)=c x²≠0 に上式を適用し ca²x⁴=q(1−dcx²)。
+    /// よって f は有限点を除き二次式。しかし s≠0 を固定し y の二次係数を
+    /// 比べると b²s²=ds、像の無限性に矛盾。従って非零移動がある。
+    /// L は bs 倍に閉じ、上記 c x² の式の分母を整数倍で払えば固定の
+    /// 非零有理数倍の x² 倍に全 x で閉じる。差により L=R、F=f−f(0) は加法的。
+    /// F(bst)=dsF(t)。F(rt)=λ(r)F(t) となる倍率 r は部分環をなし、
+    /// 同じ c x² の議論から R 全体。F/F(1) は加法的かつ乗法的なので恒等。
+    ///
+    /// (III) G=a x²,H=c f(x)²,c≠−d。非定数なら像は無限。
+    /// 有限なら非零 s 毎に S=c s²+ds S なので径より ds=±1。
+    /// +1 は非零移動なので不可。S={0,−1/d} なら c=−d で除外。
+    /// c s²=q(1−ds) が全非零 s で成立し得ないので (h,k)∈Γ,k≠0 を得る。
+    /// r=f(z)≠0,br≠1 を固定し T_x と T_z の交換子の横成分
+    /// D(x)=a(1−br)x²−a(1−bs)z²∈L。任意の x に対し x+nh の像は
+    /// s+nk だから十分大きい整数 n で D(x+(n+1)h)−D(x+nh)∈L。
+    /// これは n の一次式、従って n=0 の値も L に入り、x の非定数一次式なので
+    /// L=R。加法的 F に対し y=0 での式を ±x で加え x=0 の2倍を引くと
+    /// aF(x²)=cF(x)²。半直線で符号一定の加法関数は線形。
+    pub fn affine_dilation(&mut self, target: BranchId, premise: Fact) -> R<Fact> {
+        self.check_branch(target)?;
+        let cl = self.premise(premise, target)?;
+        if cl.nvars() != 2 || cl.lits().len() != 1 || cl.lits()[0].rel() != Rel::Eq
+            || !Self::dilation_form(cl.lits()[0].poly())
+        {
+            return Err("像による倍率の条件外".into());
+        }
+        let x = Poly::var(0);
+        let f0 = Poly::f(Poly::zero());
+        let slope = Poly::f(Poly::one()).sub(&f0);
+        let eq = Poly::f(x.clone()).sub(&slope.mul(&x)).sub(&f0);
+        let out = Clause::new(1, vec![Lit::eq(eq)])?;
+        Ok(self.push(out, target, Rule::AffineDilation { premise }))
+    }
+
+    fn dilation_form(p: &Poly) -> bool {
+        let extract = |q: &Poly, w: &Poly, j: u32| {
+            let c = q.terms().iter().find(|(m,_)| *m == w.terms()[0].0)?.1.clone();
+            let rem = q.sub(&w.scale(&c));
+            (!rem.vars().contains(&j)).then_some((c,rem))
+        };
+        for (m,lam) in p.terms() {
+            let [(Atom::F(arg),1)] = m.factors() else { continue };
+            if arg.vars().len()!=2 { continue; }
+            let rhs = Poly::f((**arg).clone()).sub(&p.scale(&(Q::one()/lam)));
+            for (i,j) in [(0,1),(1,0)] {
+                let (x,y)=(Poly::var(i),Poly::var(j));
+                let (fx,fy)=(Poly::f(x.clone()),Poly::f(y.clone()));
+                let Some((d,h))=extract(&rhs,&fx.mul(&fy),j) else { continue };
+                let sq=h.monic()==x.pow(2);
+                if let Some((_,g))=extract(arg,&x.mul(&fy),j) {
+                    if sq && (g.monic()==x.pow(2) || g.monic()==fx.pow(2)) { return true; }
+                }
+                if let Some((_,g))=extract(arg,&fx.mul(&y),j) {
+                    let plain=g.monic()==x.pow(2);
+                    if sq && (plain || g.terms().iter().all(|(u,_)| {
+                        u.factors().iter().any(|(a,_)| matches!(a,Atom::F(z) if **z==x))
+                    })) { return true; }
+                    if plain && h.monic()==fx.pow(2) && h.leading_coeff()!=Some(&(-d)) {
+                        return true;
+                    }
+                }
+            }
+        }
+        false
+    }
+
+
+    /// x≠0 で t=xy とする。a,b,c,d は非零有理数。
+    /// (I) f(a x f(x)+b f(t))=c x²+d f(t)。t=0 として
+    /// 像は c(0,∞)+d f(0) を含む。よって全ての x≠0 から傾き d/b の
+    /// アフィンな半直線を得る。重なりより c x²−(d/b)a x f(x) は一定。
+    /// f(x)=m x+n/x (x≠0,m≠0) が半直線上アフィンなので n=0。
+    /// t を動かし引数0を実現すれば f(0)=0。
+    ///
+    /// (II) f(a f(x)²+b t)=c x f(x)+d f(t)。Q(x,s)=(a s²,c xs)。
+    /// x≠0 に限ったグラフ上の Q の差は全てグラフの平行移動群 Γ に入る。
+    /// Q が一定なら f は原点以外で零、原式の x=0 から f(0)=0。
+    /// そうでなければ任意のグラフ点 v と非零 w=(h,k)∈Γ に対し h≠0、
+    /// 十分大きい整数 n で Q(v+(n+1)w)−Q(v+(n−1)w)∈Γ。n の一次式だから
+    /// n=0 でも成立。従って T_v=[[0,4a v₂],[2c v₂,2c v₁]] は Γ を保つ。
+    /// グラフが直線でないなら独立な u,v に対し E=[T_u,T_v] は可逆な非対角行列
+    /// （対角成分零）。直接計算で E T_z E + E² T_z = −det(E)·2c z₁ I。
+    /// 任意の実数倍に閉じた非自明な Γ があるのでグラフは直線。
+    pub fn affine_punctured(&mut self, target: BranchId, premise: Fact) -> R<Fact> {
+        self.check_branch(target)?;
+        let cl = self.premise(premise,target)?;
+        if cl.nvars()!=2 || cl.lits().len()!=1 || cl.lits()[0].rel()!=Rel::Eq
+            || !Self::punctured_form(cl.lits()[0].poly())
+        {
+            return Err("原点を除く積移動の条件外".into());
+        }
+        let x=Poly::var(0);
+        let f0=Poly::f(Poly::zero());
+        let slope=Poly::f(Poly::one()).sub(&f0);
+        let eq=Poly::f(x.clone()).sub(&slope.mul(&x)).sub(&f0);
+        let out=Clause::new(1,vec![Lit::eq(eq)])?;
+        Ok(self.push(out,target,Rule::AffinePunctured { premise }))
+    }
+
+    /// f(a x f(x)+b f(y)^2)=c R(x)+d y², a,b,c,d>0.
+    /// x=0 gives f(b f(y)²)=C+d y² with C=cR(0). Thus f([0,∞))
+    /// contains [C,∞), so b f(y)² covers a whole tail. On that tail f≥C
+    /// and f(u+H)=f(u)+K for H=a x f(x), K=cR(x)−C.
+    /// For R=x², f(x)² or f(x²), K covers a whole positive tail.
+    /// K>0 forces H>0 (otherwise take arbitrarily many backwards steps).
+    /// Any two such steps have equal slope: take n lower-slope steps and
+    /// undo as many higher-slope steps as possible while staying in the
+    /// tail. The result tends below C if the slopes differ. Hence all
+    /// sufficiently large H occur with one slope m>0, and f(u)=mu+n
+    /// on a tail. Comparing linear and constant terms in f(b f(y)²)
+    /// gives n=C=0. Now all u≥0 are covered; one large step gives
+    /// f(u)=mu there. Thus f(y)²=m²y², and ma x f(x)=cR(x) by taking
+    /// u large. R is now a positive constant times x², so f is linear.
+    pub fn linear_tail(&mut self, target: BranchId, premise: Fact) -> R<Fact> {
+        self.check_branch(target)?;
+        let cl = self.premise(premise, target)?;
+        if cl.nvars()!=2 || cl.lits().len()!=1 || cl.lits()[0].rel()!=Rel::Eq
+            || !Self::tail_form(cl.lits()[0].poly())
+        {
+            return Err("平方像の半直線の条件外".into());
+        }
+        let x=Poly::var(0);
+        let eq=Poly::f(x.clone()).sub(&Poly::f(Poly::one()).mul(&x));
+        let out=Clause::new(1,vec![Lit::eq(eq)])?;
+        Ok(self.push(out,target,Rule::LinearTail { premise }))
+    }
+
+    fn tail_form(p:&Poly) -> bool {
+        let pair=|q:&Poly,a:&Poly,b:&Poly| {
+            q.terms().len()==2 && q.terms().iter().all(|(m,c)| {
+                c.is_positive() && (*m==a.terms()[0].0 || *m==b.terms()[0].0)
+            })
+        };
+        for (m,lam) in p.terms() {
+            let [(Atom::F(arg),1)] = m.factors() else { continue };
+            let rhs=Poly::f((**arg).clone()).sub(&p.scale(&(Q::one()/lam)));
+            for (i,j) in [(0,1),(1,0)] {
+                let (x,y)=(Poly::var(i),Poly::var(j));
+                let fx=Poly::f(x.clone());
+                if pair(arg,&x.mul(&fx),&Poly::f(y.clone()).pow(2))
+                    && [x.pow(2),fx.pow(2),Poly::f(x.pow(2))].iter()
+                        .any(|v| pair(&rhs,v,&y.pow(2))) { return true; }
+            }
+        }
+        false
+    }
+
+    /// f(a x f(x)+b f(P))=c x f(x)+d P, abcd≠0. P is polynomial,
+    /// linear in y with nonzero polynomial coefficient. Outside finitely
+    /// many x, P varies freely, proving f bijective. Put r=c/a and
+    /// H={h:f(t+h)=f(t)+rh for all t}. Differences of a x f(x) for
+    /// good x lie in H by surjectivity. H=0 would force f(x)=k/x
+    /// cofinitely (k≠0), impossible since k/(ak+bk/t)≠ck+dt as functions.
+    /// M={m:mH⊆H} is a unital ring. For h∈H subtract values of a x f(x)
+    /// at x+(n±1)h. The result 2ah(rx+f(x)+2nrh) is in H for all
+    /// sufficiently large integers n, hence also n=0 by taking differences.
+    /// Thus 2a(rx+f(x))∈M and 4ch∈M. In particular 2af(0)∈M.
+    /// For h∈H outside the finite exceptions, take h and 2h both good:
+    /// 4ac(2h f(2h)−h f(h))∈M and 16ac h f(h)∈M since 4ch and
+    /// 2af(0) belong to M. Hence 16ac x f(x)∈M on all good x.
+    /// Every 4cx there satisfies a monic quadratic over M (sum and
+    /// product with 4af(x)); adding integer shifts covers the exceptions.
+    /// Then M is a field by integrality of inverses. If proper, completing
+    /// a square gives u>0 outside M with u²∈M. M(√u)=M(u) by degree,
+    /// impossible as conjugation would send a square to −u. Thus H=R.
+    pub fn affine_cofinite(&mut self, target: BranchId, premise: Fact) -> R<Fact> {
+        self.check_branch(target)?;
+        let cl=self.premise(premise,target)?;
+        if cl.nvars()!=2 || cl.lits().len()!=1 || cl.lits()[0].rel()!=Rel::Eq
+            || !Self::cofinite_form(cl.lits()[0].poly())
+        {
+            return Err("有限例外つき混合移動の条件外".into());
+        }
+        let x=Poly::var(0);
+        let f0=Poly::f(Poly::zero());
+        let eq=Poly::f(x.clone()).sub(&Poly::f(Poly::one()).sub(&f0).mul(&x)).sub(&f0);
+        let out=Clause::new(1,vec![Lit::eq(eq)])?;
+        Ok(self.push(out,target,Rule::AffineCofinite { premise }))
+    }
+
+    fn cofinite_form(p:&Poly) -> bool {
+        for (m,lam) in p.terms() {
+            let [(Atom::F(arg),1)] = m.factors() else { continue };
+            if arg.terms().len()!=2 { continue; }
+            let rhs=Poly::f((**arg).clone()).sub(&p.scale(&(Q::one()/lam)));
+            for (i,j) in [(0,1),(1,0)] {
+                let x=Poly::var(i);
+                let mix=x.mul(&Poly::f(x.clone()));
+                if !arg.terms().iter().any(|(u,_)| *u==mix.terms()[0].0) { continue; }
+                let Some((_,c))=rhs.terms().iter().find(|(u,_)| *u==mix.terms()[0].0)
+                    else { continue };
+                let rest=rhs.sub(&mix.scale(c));
+                for (u,_) in arg.terms() {
+                    let [(Atom::F(t),1)]=u.factors() else { continue };
+                    if t.has_f() || t.has_inv() || !t.consts().is_empty()
+                        || !t.vars().contains(&j) || t.terms().iter().any(|(v,_)|
+                            v.factors().iter().any(|(a,e)| *a==Atom::Var(j) && *e>1))
+                    { continue; }
+                    if !rest.is_zero() && rest.monic()==t.monic() { return true; }
+                }
+            }
+        }
+        false
+    }
+
+    fn punctured_form(p:&Poly) -> bool {
+        let pair=|q:&Poly,a:&Poly,b:&Poly| {
+            q.terms().len()==2 && q.terms().iter().all(|(m,_)| {
+                *m==a.terms()[0].0 || *m==b.terms()[0].0
+            })
+        };
+        for (m,lam) in p.terms() {
+            let [(Atom::F(arg),1)] = m.factors() else { continue };
+            if arg.terms().len()!=2 { continue; }
+            let rhs=Poly::f((**arg).clone()).sub(&p.scale(&(Q::one()/lam)));
+            let t=Poly::var(0).mul(&Poly::var(1));
+            let ft=Poly::f(t.clone());
+            for i in 0..2 {
+                let x=Poly::var(i);
+                let fx=Poly::f(x.clone());
+                let mix=x.mul(&fx);
+                if pair(arg,&mix,&ft) && pair(&rhs,&x.pow(2),&ft)
+                    || pair(arg,&fx.pow(2),&t) && pair(&rhs,&mix,&ft)
+                {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+
     fn orbit_form(p: &Poly) -> bool {
         // y を含む項を余さず抽出し、残りには y を許さない。
         let split = |q: &Poly, y: &Poly, j: u32| {
@@ -1842,6 +2285,7 @@ impl Kernel {
         Ok(PwFamily { kernel: self.id, breaks, pieces })
     }
 
+    /// 対数基底上の任意の選択（LogMap、全域専用）または
     /// 任意の区間をもつ族（ある開区間で f が任意の値・0 以上 / 以下の任意の値・各点で 2 つの式の一方）が、
     /// その区間でどの値を選んでも解であることを確かめる（詳細は piecewise モジュール）。病的な解の存在の証明に使う。
     pub fn verify_arbitrary(&self, breaks: Vec<Q>, pieces: Vec<crate::piecewise::ArbPiece>) -> R<crate::piecewise::ArbFamily> {
@@ -1852,8 +2296,16 @@ impl Kernel {
     /// 有理数と無理数で式を変える族 f(x) = g₁(x)（x が有理数）、g₂(x)（x が無理数）が解であることを確かめる
     /// （詳細は rational モジュール）。g₁ ≠ g₂ なので、病的な解（多項式や区分的な式で書けない解）の存在の証明に使う。
     pub fn verify_rational_split(&self, g_rat: Poly, g_irr: Poly) -> R<crate::rational::QsFamily> {
-        crate::rational::verify(&self.lhs, &self.rhs, &g_rat, &g_irr)?;
-        Ok(crate::rational::QsFamily { kernel: self.id, g_rat, g_irr })
+        crate::rational::verify(false,&self.lhs, &self.rhs, &g_rat, &g_irr)?;
+        Ok(crate::rational::QsFamily { kernel: self.id, algebraic:false, g_rat, g_irr })
+    }
+
+    /// The real algebraic numbers form a countable dense subfield. Its
+    /// complement is dense too. Distinct polynomials differ off finitely
+    /// many points, so this gives a pathological witness, not a closed leaf.
+    pub fn verify_algebraic_split(&self, g_rat:Poly, g_irr:Poly) -> R<crate::rational::QsFamily> {
+        crate::rational::verify(true,&self.lhs,&self.rhs,&g_rat,&g_irr)?;
+        Ok(crate::rational::QsFamily { kernel:self.id, algebraic:true, g_rat, g_irr })
     }
 
     /// 葉 b で、区分的な族の各区間 i について事実 facts[i] が「その区間では f(x) = g_i(x)」を与えるなら、

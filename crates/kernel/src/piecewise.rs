@@ -147,11 +147,14 @@ pub enum ArbPiece {
     /// 0 以下の任意の値
     NonPos,
     /// 各点ごとに g₁(x) か g₂(x)（g₁ ≠ g₂）
+    /// 全域に一つだけ置ける相関つきの自由度。点別に独立ではない。
+    /// 対数空間の基底上で選ぶ乗法的な写像の定数倍（verify_log 参照）。
+    LogMap { scale: Q, bound: u8, projection: bool },
     Choice(Poly, Poly),
 }
 
 /// 任意の区間をもつ解の族（検証済み）。フィールドは非公開で、検証核の verify_arbitrary だけが作れる。
-/// 少なくとも 1 つの開区間が任意の値なので、病的な解（区分的な式で書けない解）を含む。
+/// 開区間での点別の自由度、または対数基底上の自由度をもち、病的な解を含む。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ArbFamily {
     pub(crate) kernel: u64,
@@ -275,6 +278,7 @@ fn expand(p: &Poly, breaks: &[Q], pieces: &[ArbPiece], sx: i32, sy: i32, budget:
                                 out.push(Case { value, conds: conds.clone(), choices });
                             };
                             match pc {
+                                ArbPiece::LogMap { .. } => return None,
                                 ArbPiece::Fixed(g) => push(g.subst_vars(&[v.clone()]), None),
                                 ArbPiece::Free => push(syms.get(v, i, None), None),
                                 ArbPiece::NonNeg => push(syms.get(v, i, Some(2)), None),
@@ -344,6 +348,42 @@ fn case_ok(case: &Case, breaks: &[Q]) -> bool {
             if conds[i].0 == conds[j].0 && conds[i].1 != conds[j].1 {
                 return true;
             }
+        }
+    }
+    // If a variable lies in a bounded interval, its absolute value is
+    // bounded by the larger endpoint magnitude. For each competing interval
+    // obtain a lower bound termwise: drop nonnegative even monomials and
+    // subtract absolute bounds for all remaining terms. Use strict
+    // separation only. This precedes substitution (no stale constraints).
+    if !value.is_zero() && breaks.len()>=2 {
+        let mut bounds:[Option<Q>;2]=[None,None];
+        for (v,i) in &conds {
+            if let (Some(l),Some(h))=interval(breaks,*i) {
+                for j in 0..2 {
+                    if v==&Poly::var(j) { bounds[j as usize]=Some(l.abs().max(h.abs())); }
+                }
+            }
+        }
+        let positive=|p:Poly| -> bool {
+            let mut low=Q::zero();
+            for (m,c) in p.terms() {
+                if m.is_one() { low+=c; continue; }
+                if c.is_positive() && m.factors().iter().all(|(_,e)| e%2==0) { continue; }
+                let mut bound=c.abs();
+                for (a,e) in m.factors() {
+                    let Atom::Var(j)=a else {return false};
+                    let Some(Some(q))=bounds.get(*j as usize) else {return false};
+                    if *e>64 {return false;}
+                    bound*=q.pow(*e as i32);
+                }
+                low-=bound;
+            }
+            low.is_positive()
+        };
+        for (v,i) in &conds {
+            let (l,h)=interval(breaks,*i);
+            if h.is_some_and(|u|positive(v.sub(&Poly::constant(u))))
+                || l.is_some_and(|u|positive(Poly::constant(u).sub(v))) {return true;}
         }
     }
     // 点の区間の条件 v = b で、v が変数について定数係数の 1 次なら代入
@@ -518,8 +558,50 @@ pub(crate) fn verify(lhs: &Poly, rhs: &Poly, breaks: &[Q], pieces: &[Poly]) -> R
     verify_general(lhs, rhs, breaks, &ps)
 }
 
+/// χ(0)=0、非零なら χ(t)=sgn(t) exp(A(log|t|))。A は Q 線形で
+/// 1..=bound の自然数の対数を固定する対合または射影。χ は乗法的で
+/// χ²=id または χ²=χ（合成）。x,y,χ(x),χ(y) を独立な記号として
+/// f=kχ を内側から展開する。χ を通せるのは零と単項式だけであり、
+/// 有理係数の分子・分母の絶対値が bound 以下の場合のみ固定とみなす。
+/// 対数の条件は有限次元なので Hamel 基底の残りで自由に符号反転または
+/// 零化できる。選び方は連続体濃度を超え、有限区分多項式では尽くせない。
+/// 非零 k を要求し、存在専用とする。加法性や連続性は χ に仮定しない。
+fn verify_log(lhs: &Poly, rhs: &Poly, scale: &Q, bound: u8, projection: bool) -> Result<(), String> {
+    if scale.is_zero() || bound == 0 { return Err("非零倍率と正の上限が必要".into()); }
+    let mut valid = true;
+    let diff = lhs.sub(rhs).transform(&mut |atom| {
+        match atom {
+            Atom::Var(i @ 0..=1) => Poly::var(i),
+            Atom::F(t) if t.is_zero() => Poly::zero(),
+            Atom::F(t) => {
+                if let [(_,c)] = t.terms() {
+                    if c.numer().abs() <= bound.into() && c.denom().abs() <= bound.into() {
+                        return t.transform(&mut |a| match a {
+                            Atom::Var(i @ 0..=1) => Poly::var(i+2),
+                            Atom::Var(i @ 2..=3) => Poly::var(if projection {i} else {i-2}),
+                            _ => { valid = false; Poly::zero() }
+                        }).scale(scale);
+                    }
+                }
+                valid = false;
+                Poly::zero()
+            }
+            _ => { valid = false; Poly::zero() }
+        }
+    });
+    if valid && diff.is_zero() { Ok(()) } else { Err("乗法的な族の恒等式にならない".into()) }
+}
+
+
 /// 任意の区間をもつ族が方程式 lhs = rhs の解であることを確かめる（開区間の少なくとも 1 つが任意の値であること）
 pub(crate) fn verify_arbitrary(lhs: &Poly, rhs: &Poly, breaks: &[Q], pieces: &[ArbPiece]) -> Result<(), String> {
+    if let [ArbPiece::LogMap { scale, bound, projection }] = pieces {
+        if !breaks.is_empty() { return Err("対数基底型は全域専用".into()); }
+        return verify_log(lhs,rhs,scale,*bound,*projection);
+    }
+    if pieces.iter().any(|p| matches!(p,ArbPiece::LogMap { .. })) {
+        return Err("対数基底型を他の区間とは併用できない".into());
+    }
     if !pieces.iter().enumerate().any(|(i, p)| i % 2 == 0 && !matches!(p, ArbPiece::Fixed(_))) {
         return Err("任意の値の区間がない（区分的な族として確かめる）".into());
     }

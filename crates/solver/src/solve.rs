@@ -21,10 +21,12 @@ pub struct SolveOutput {
     pub add_families: Vec<AddFamily>,
     /// 検証核で確かめた「任意の加法的関数を含む解の族」（根の方程式についての検証。special / special_exist）
     pub add_found: Option<AddFamily>,
-    /// 検証核で確かめた「任意の区間をもつ解の族」（ある開区間でどの値を選んでも解。special_exist）
+    /// 検証核で確かめた「開区間または対数基底上に自由度のある解の族」（special_exist）
     pub arb_found: Option<ArbFamily>,
     /// 検証核で確かめた「有理数と無理数で式を変える解の族」（special_exist）
     pub qs_found: Option<QsFamily>,
+    /// 独立の実代数的数・超越数の族。存在専用。
+    pub alg_found: Option<QsFamily>,
     pub reasons: Vec<String>,
     pub error: Option<String>,
     pub elapsed: Duration,
@@ -128,7 +130,7 @@ fn solve_once(lhs: Poly, rhs: Poly, timeout: Duration, width: f64) -> Result<Sol
         }
     }
     let mut add_found = s.additive_family();
-    let arb_found = find_arb_candidates(&s.e.k);
+    let mut arb_found = find_arb_candidates(&s.e.k);
     let qs_found = find_qsplit_candidates(&s.e.k, &found);
     // 存在専用。従来の証明を優先し、全解の葉を閉じる処理には渡さない。
     if add_found.is_none() && arb_found.is_none() && qs_found.is_none() {
@@ -142,6 +144,62 @@ fn solve_once(lhs: Poly, rhs: Poly, timeout: Duration, width: f64) -> Result<Sol
                         }
                         add_found = Some(fam);
                         break 'search;
+                    }
+                }
+            }
+        }
+    }
+    // 既存の族を優先。対数空間での任意性による存在証明は全解の葉には使わない。
+    if add_found.is_none() && arb_found.is_none() && qs_found.is_none() {
+        use fe_kernel::{ArbPiece,poly::qf};
+        'try_log: for (n,d) in [(1,1),(-1,1),(2,1),(1,2),(-2,1),(-1,2),(3,1),(1,3)] {
+            for projection in [false,true] {
+                for bound in [1,2,7,127] {
+                    let piece = ArbPiece::LogMap {scale:qf(n,d),bound,projection};
+                    if let Ok(fam) = s.e.k.verify_arbitrary(vec![],vec![piece]) {
+                        arb_found = Some(fam);
+                        *s.stats.entry("log_map".into()).or_default() += 1;
+                        break 'try_log;
+                    }
+                }
+            }
+        }
+    }
+    let mut alg_found=None;
+    if !concl.complete && add_found.is_none() && arb_found.is_none() && qs_found.is_none() {
+        use fe_kernel::{ArbPiece::{Choice,Fixed},poly::qf};
+        let x=Poly::var(0);
+        let mut polys=vec![x.clone(),Poly::zero(),x.neg()];
+        for family in &found {
+            if family.params().is_empty() && !polys.contains(family.template()) {
+                polys.push(family.template().clone());
+            }
+        }
+        'alg: for a in &polys {
+            for b in &polys {
+                if a!=b {
+                    if let Ok(fam)=s.e.k.verify_algebraic_split(a.clone(),b.clone()) {
+                        alg_found=Some(fam);
+                        *s.stats.entry("algebraic_split".into()).or_default()+=1;
+                        break 'alg;
+                    }
+                }
+            }
+        }
+        if alg_found.is_none() {
+            // Perturb verified global solutions on a bounded open interval.
+            'bands: for f in &found {
+                let g=f.template();
+                if !f.params().is_empty() || g.is_zero() {continue;}
+                for n in [8,64] {
+                    for (l,h) in [(-2,-1),(1,2)] {
+                        let mut pcs=vec![Fixed(g.clone());5];
+                        pcs[2]=Choice(g.clone(),g.neg());
+                        if let Ok(fam)=s.e.k.verify_arbitrary(vec![qf(l,n),qf(h,n)],pcs) {
+                            arb_found=Some(fam);
+                            *s.stats.entry("bounded_choice".into()).or_default()+=1;
+                            break 'bands;
+                        }
                     }
                 }
             }
@@ -162,7 +220,7 @@ fn solve_once(lhs: Poly, rhs: Poly, timeout: Duration, width: f64) -> Result<Sol
         } else {
             "special"
         }
-    } else if add_found.is_some() || arb_found.is_some() || qs_found.is_some() {
+    } else if add_found.is_some() || arb_found.is_some() || qs_found.is_some() || alg_found.is_some() {
         "special_exist"
     } else if !found.is_empty() || !pw_found.is_empty() {
         "partial"
@@ -207,6 +265,7 @@ fn solve_once(lhs: Poly, rhs: Poly, timeout: Duration, width: f64) -> Result<Sol
         add_found,
         arb_found,
         qs_found,
+        alg_found,
         reasons,
         error,
         elapsed: start.elapsed(),
@@ -248,7 +307,7 @@ pub fn report(out: &SolveOutput) -> String {
                 s.push_str(&fe_render::render_additive_exist(k, fam));
             } else if let Some(fam) = &out.arb_found {
                 s.push_str(&fe_render::render_arb_exist(k, fam));
-            } else if let Some(fam) = &out.qs_found {
+            } else if let Some(fam) = out.qs_found.as_ref().or(out.alg_found.as_ref()) {
                 s.push_str(&fe_render::render_qsplit_exist(k, fam));
             }
             // 病的な解の族（上の【病的な解の存在】）に含まれるものは省く
