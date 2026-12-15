@@ -2105,3 +2105,32 @@ fn fibers_require_odd_dilation_and_exact_separation() {
         assert!(!bad.conclude().complete);
     }
 }
+
+#[test]
+fn mirror_requires_exact_product_and_parity() {
+    use fe_kernel::RangeForm;
+    let lhs = |n| f(x().pow(n).scale(&q(3)).add(&f(x()).mul(&f(y())).scale(&q(2))));
+    let v = x().pow(4).scale(&q(6));
+    let term = |d| f(x().mul(&y()).scale(&q(d)));
+    for (d, roots, even) in [
+        (8, vec![q(2)], Some(q(2))),
+        (-8, vec![], Some(q(2))),
+    ] {
+        let mut k = Kernel::new(lhs(4), v.add(&term(d))).unwrap();
+        assert_eq!(k.classify_range().unwrap(), "mirror");
+        assert!(matches!(k.range_form(), Some(RangeForm::Mirror{roots:r,abs:t,..}) if r==&roots && t==&even));
+        assert!(k.conclude().complete);
+    }
+    for (l,r) in [
+        (lhs(3), v.add(&term(8))),
+        (lhs(4), v.add(&term(8).scale(&q(2)))),
+        (lhs(4), v.add(&term(8)).add(&c(1))),
+        (lhs(4), v.add(&term(6))), // irrational magnitude not certified
+        (lhs(4), x().pow(3).add(&term(8))),
+        (lhs(4), v.add(&f(x().mul(&y().pow(2))))),
+    ] {
+        let mut k = Kernel::new(l,r).unwrap();
+        assert!(k.classify_range().is_err());
+        assert!(!k.conclude().complete);
+    }
+}

@@ -1350,6 +1350,7 @@ pub fn render_facts(k: &Kernel, facts: &[Fact]) -> String {
 pub fn fmt_range(form:&fe_kernel::RangeForm)->Vec<String>{
     use fe_kernel::RangeForm::*;
     match form {
+        Mirror{roots,abs,..}=>roots.iter().map(|t|format!("f(t) = ({t})·t")).chain(abs.iter().map(|m|format!("f(t) = ({m})·|t|"))).collect(),
         Fibers{free:true,b,d,..}=>vec!["f(t) = 0".into(),format!("f(t) = ({})·t+C（C は任意の実数）",d/b)],
         Fibers{roots,..}=>roots.iter().map(|t|format!("f(t) = ({t})·t")).collect(),
         RayQuotient{slopes,a,k,n,..}=>{
@@ -1412,6 +1413,19 @@ H(t)=F⁻¹(ct)/a は加法的で H(x²)=xg(x)。非零 u∈D を固定し H((2u
 m=g(1) とすれば 2H(x)=mx+g(x)。従って δ(x)=g(x)−mx は δ(xu)=xδ(u)+uδ(x) を満たす。
 g(aH(t))=ct と有理数倍の加法性から g(H(t))=(c/a)t。t=1 で m²=c/a、H(t)=mt+δ(t)/2 を代入して δ(δ(t))=−3mδ(t)。
 両辺を t² で比較すると 2δ(t)²=0。従って f(t)=mt+h。逆にこの形で am²=c なら元の式を満たす。"),
+        Mirror{b,d,mixed,product,..}=>{
+            let w=if *product {"f(x)"} else {"x"};
+            let origin=if *product {"x=0 で U(0)+bc f(y)=0 が全 y で成立するので c=0。"}
+                else {"U が f の値を含む場合 x=0 で U(0)=0 より c=0。U=a x^n の場合、c≠0 なら a x^(n−1)=−bc の非零実根をとり y=0 とすると V(x)=0 となり矛盾。"};
+            let cases=if *mixed {"V=k x^p f(x)^q（p,q は正の奇数）。U は偶数乗の非零倍またはその非零倍に f を施したものの非零倍。従って V は偶関数で f は奇関数。全 t で f(ht)=f(t) なら U(hx) は U(x) と同じか h の冪倍なので V(hx)=V(x)。よって h^p=1 で h=1、単射。"}
+                else {"V=k x^n（n は正の偶数）。全 t で f(ht)=f(t) なら f(U(hx))=f(U(x))（U は x と f(x) の単項式、または f(l x^j) の定数倍）なので h^n=1。ゆえに単射か偶関数である。
+単射なら U が x の偶数乗またはその定数倍に f を施した型では (x,y) と (−x,−y) から W(x)f(y)=W(−x)f(−y)。従って f(−y)/f(y) は非零 y で一定で、単射性より −1。U=a x^j f(x)^s（s>0）なら U(−x)=U(x) から |f(−x)|=|f(x)| となり同じ結論。
+偶関数の場合、等値なら絶対値が等しい。U に x の奇数乗が掛かる型では W=f(x) なので ±x での左辺引数の絶対値が一致せず矛盾。同様に U が偶関数で W=x でも矛盾。従って W=f(x)、U は偶関数。像 S は k の符号の半直線を含む。x=1/d の式 f(A+Hz)=B+z（z∈S、A=U(1/d), H=bW(1/d)≠0, B=V(1/d)）と偶性により、十分遠方で f(t)=m|t|+s、m は k と同符号。大きい正の x で U(x) は次数 2 以上の非定数多項式となる。任意の y を固定すると U(x)+b f(x)f(y) の符号はやがて U(x) の符号 ε と同じ。y=0 の式との差から y≠0 で mεb(mx+s)f(y)=m|d|x|y|+s。x の係数比較より f(y) は |y| の定数倍、遠方と比べ f(y)=m|y|、s=0。元の式で y の絶対値を大きくして m²=|d/b|。逆に U=u|x|^j となるので j=n、m|u|=k、u と b が同符号が必要十分。"};
+            format!("【積の等値類と像の反転】変数交換を許し f(U(x)+b W(x)f(y))=V(x)+f(dxy)、W(x)={w}, b={b}, d={d}。定数解は V が恒等的に零になる場合のみで直接検算した。
+非定数とし c=f(0)。f(u)=f(v) は任意の r=dx に対し f(ru)=f(rv) を導くので c の逆像は原点のみ、非零点の衝突は倍率 h=u/v による全域での不変性を導く。{origin} よって非零点の値は非零。y=0 より f(U(x))=V(x)。
+{cases}
+奇関数かつ単射の場合、像 S は原点対称。x=1/d で A=U(1/d), H=bW(1/d)≠0, B=V(1/d) とおくと f(A+Hz)=B+z（z∈S）。ゆえに S+B⊂S、対称性から S−B⊂S。−B を代入して A=HB、次に z−B を代入して f(Hz)=z。z=f(y) と単射性から f(y)=y/H。傾き m は W=x なら m=d/b、W=f(x) なら m²=d/b。全候補直線を原式に代入して一致するものだけを残した。")
+        },
         Fibers{a,b,d,p,..}=>format!("【積の等値類と零点】必要なら変数を交換し
  f(x^p(ax+b f(y)))=V(x)+f(d x^p y), p={p}, a={a}, b={b}, d={d} と書く。c=f(0) とすると V(0)=0。V は非零倍率を除き x の正整数乗、f(非零定数×x の正整数乗) の正整数乗、または x^p f(x)。よって定数解なら零に限る。
 非定数とする。f(u)=f(v) なら p は奇数なので全ての実数 r=d x^p で f(ru)=f(rv)。よって f(t)=c なら t=0。非零点同士の一致は倍率 h≠0 で全ての t に対し f(ht)=f(t) となることを意味する。
@@ -1531,5 +1545,5 @@ W 上で δ=T−cI とすると (＊) は積の微分則で、δ²=(β/2−2c)δ
         Multiplier{a,b}=>format!("独立な奇数次多項式を各変数として取り直し、g=({a})f, b={b} とする。すると g(x(1+g(y)))=g(x)+bxg(y)。従って g(x)−bx は倍率 1+g(y) で不変。倍率 0 があれば g(x)=bx+C。そうでなければ倍率が生成する乗法群 H 上の作用でも不変。H={{1}} なら g=0。以下 h₀∈H, h₀≠1 とする。\n任意の r≠0 に対し x=r/b とおくと、Tᵣ(h)=1+g(hx)=rh+1+g(x)−r は H を H に写す。この差から H−H に r(h₀−1) が含まれ、H−H=R。H+t⊂H なら反射 T₋₁ で共役して H−t⊂H、従って t は周期。非零周期があれば t(H−H)=R も周期となり 0∉H に矛盾。従って H に入る平行移動は恒等のみ。Tᵣ と T₁/ᵣ の合成は恒等なので Tᵣ は H 上全単射。同じ傾きの自己同型は互いの逆との合成が平行移動なので一意。従って Tᵣ は h↦h₀h と可換で切片は 0。ゆえに x≠0 で g(x)=bx−1。\n【検算】零関数と直線は直接成立。最後の族も倍率が非零なら入力の零・非零が変わらず、倍率が 0 なら g(0)=−1 で直線に帰着する。"),
         Idempotent{a}=>format!("独立な奇数次多項式を各変数として取り直し g=({a})f とおく。P(x,y): g(g(x)+xg(y))=g(x)+g(xy)。従って g(u)=g(v) なら任意の x で g(xu)=g(xv)。定数解は零。非定数なら g(u)=g(0) は u=0 に限る。\ns=g(1), b=g(−1), z=g(0) とする。P(1,y) より s+g(y) は固定点。P(−1,−1) で z=b+s だから g(z)=z=g(0)、従って z=0。P(x,0) は g(g(x))=g(x) を与える。g(h)=s なら P(h,−1) で g(s−hs)=s+g(−h)=s+b=0。s≠0 なので h=1。任意の u≠0 で g(u)=g(g(u)) を倍率 1/g(u) で移すと g(u/g(u))=s。よって u=g(u)。\n【検算】g=0 と g(t)=t は共に P を満たす。"),
     };
-    format!("方程式: {}（任意の実数 x, y について）\n【結論】{}\n【証明】{}\n",fmt_equation(k),match form {Fibers{roots,..} if roots.is_empty()=>"解なし".to_string(),Polarized{roots,..}|ImagePencil{roots,..}|ImageGroup{roots,..} if roots.is_empty()=>"解なし".to_string(),GraphPair{roots,..} if roots.is_empty()=>"解なし".to_string(),_=>fmt_range(form).join("、 ")},proof)
+    format!("方程式: {}（任意の実数 x, y について）\n【結論】{}\n【証明】{}\n",fmt_equation(k),match form {Mirror{roots,abs:None,..} if roots.is_empty()=>"解なし".to_string(),Fibers{roots,..} if roots.is_empty()=>"解なし".to_string(),Polarized{roots,..}|ImagePencil{roots,..}|ImageGroup{roots,..} if roots.is_empty()=>"解なし".to_string(),GraphPair{roots,..} if roots.is_empty()=>"解なし".to_string(),_=>fmt_range(form).join("、 ")},proof)
 }

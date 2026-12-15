@@ -1323,3 +1323,27 @@ fn tactic_fibers_signed_powers_swaps_and_free_intercept() {
         assert!(fe_solver::solve::report(&out).contains("積の等値類"));
     }
 }
+
+#[test]
+fn tactic_mirror_scaled_products_even_odd_and_swaps() {
+    for (eq, count, even) in [
+        ("f(3*x^4+2*f(x)*f(y))=6*x^4+f(8*x*y)", 1, true),
+        ("f(3*f(y)^4+2*f(y)*f(x))=96*y^4+f(8*x*y)", 1, true),
+        ("f(3*x^3*f(x)+2*f(x)*f(y))=12*x^4+f(8*x*y)", 2, false),
+        ("f(3*f(2*x^4)+2*x*f(y))=12*x^3*f(x)+f(4*x*y)", 2, false),
+        ("f(3*y^4-2*f(y)*f(x))=3*y^3*f(y)+f(-8*x*y)", 3, false),
+        ("f(3*y^4+2*f(y)*f(x))=6*y^4+f(-8*x*y)", 0, true),
+        ("f(-3*x^6+2*f(x)*f(y))=6*x^6+f(-8*x*y)", 0, false),
+    ] {
+        let (l, r, out) = run(eq, 2);
+        assert_eq!(out.status, "complete", "{eq}");
+        assert_eq!(out.kernel.range_form().unwrap().name(), "mirror");
+        assert_eq!(out.families.len(), count, "{eq}");
+        check_families(eq, &l, &r, &out);
+        let proof = fe_solver::solve::report(&out);
+        assert!(proof.contains("積の等値類と像の反転"));
+        assert_eq!(proof.contains("·|t|"),even,"{eq}");
+        assert_eq!(out.pw_families.len(), usize::from(even), "{eq}");
+        assert_eq!(proof.contains("【結論】解なし"),count==0 && !even);
+    }
+}

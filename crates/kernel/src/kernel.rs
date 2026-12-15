@@ -300,7 +300,7 @@ pub struct Kernel {
     branches: Vec<BranchRec>,
     consts: Vec<ConstRec>,
     axiom: Fact,
-    range: Option<(crate::RangeForm, Vec<Family>)>,
+    range: Option<(crate::RangeForm, Vec<Family>, Vec<PwFamily>)>,
 }
 
 type R<T> = Result<T, String>;
@@ -2550,7 +2550,7 @@ impl Kernel {
     /// Root-only terminal certificate. No candidate supplied by the caller;
     /// a full identity match proves the classification in both directions.
     /// Ordinary polynomial members also pass the independent substitution
-    /// checker. Non-polynomial members are recorded in range_form() only.
+    /// checker. Mirror also verifies its absolute-value branch independently.
     pub fn classify_range(&mut self)->R<&'static str>{
         use crate::RangeForm::*;
         let form=crate::range::classify(&self.lhs,&self.rhs)
@@ -2559,7 +2559,7 @@ impl Kernel {
         let zero=Poly::zero();
         let polys=match &form {
             Fibers{free:true,b,d,..}=>vec![zero.clone(),x.scale(&(d/b)).add(&Poly::f(zero))],
-            Fibers{roots,..}=>roots.iter().map(|m|x.scale(m)).collect(),
+            Mirror{roots,..}|Fibers{roots,..}=>roots.iter().map(|m|x.scale(m)).collect(),
             RayDifference{m,..}=>vec![zero,x.scale(m)],
             Polarized{roots,..}|ImagePencil{roots,..}|ImageGroup{roots,..}=>roots.iter().map(|(m,h)|x.scale(m).add(&Poly::constant(h.clone()))).collect(),
             GraphPair{roots,u,h:d,..}|Reciprocal{roots,u,d,..}=>roots.iter().map(|m|x.sub(&Poly::constant(u.clone())).scale(m).sub(&Poly::constant(d.clone()))).collect(),
@@ -2573,15 +2573,20 @@ impl Kernel {
         };
         let families=polys.iter().map(|g|self.verify_solution(g)).collect::<R<Vec<_>>>()?;
         let name=form.name();
-        self.range=Some((form,families));
+        let mut piecewise=vec![];
+        if let Mirror{abs:Some(m),..}=&form {
+            let line=x.scale(m);
+            piecewise.push(self.verify_piecewise(vec![crate::poly::q(0)],vec![line.neg(),Poly::zero(),line])?);
+        }
+        self.range=Some((form,families,piecewise));
         Ok(name)
     }
     pub fn range_form(&self)->Option<&crate::RangeForm>{self.range.as_ref().map(|v|&v.0)}
 
     /// 証明木全体の結論。すべての葉が閉じているか解の形が確定していれば complete。
     pub fn conclude(&self) -> Conclusion {
-        if let Some((_,families))=&self.range {
-            return Conclusion{complete:true, families:families.clone(), pw_families:vec![],
+        if let Some((_,families,piecewise))=&self.range {
+            return Conclusion{complete:true, families:families.clone(), pw_families:piecewise.clone(),
                 add_families:vec![],open_leaves:vec![],range_form:self.range_form().cloned()};
         }
         let mut families: Vec<Family> = Vec::new();
