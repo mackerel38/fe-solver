@@ -1304,3 +1304,22 @@ fn signed_layer_external_even_magnitudes() {
         assert!(fe_solver::solve::report(&out).contains("符号付き付値層"));
     }
 }
+
+#[test]
+fn tactic_fibers_signed_powers_swaps_and_free_intercept() {
+    for (eq, count) in [
+        ("f(2*x^4-3*x^3*f(y))=2*x^3*f(x)+f(2*x^3*y)", 2),
+        ("f(2*y^4-3*y^3*f(x))=2*y^3*f(y)+f(2*y^3*x)", 2),
+        ("f(-2*x^2+3*x*f(y))=5*x^2+f(2*x*y)", 0),
+        ("f(-2*y^2+3*y*f(x))=4*y^2+f(-6*y*x)", 1),
+        ("f(3*x^6+2*x^5*f(y))=3*f(x^6)+f(-4*x^5*y)", 2),
+        ("f(3*x^2+2*x*f(y))=3*f(x)^2+f(4*x*y)", 1),
+    ] {
+        let (l, r, out) = run(eq, 2);
+        assert_eq!(out.status, "complete", "{eq}");
+        assert_eq!(out.kernel.range_form().unwrap().name(), "fibers");
+        assert_eq!(out.families.len(), count, "{eq}");
+        check_families(eq, &l, &r, &out);
+        assert!(fe_solver::solve::report(&out).contains("積の等値類"));
+    }
+}

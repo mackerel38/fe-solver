@@ -1,6 +1,7 @@
 //! Root-only exact classifications, not lemma facts. All matches compare the
 //! entire equation, up to a nonzero scalar and moving terms across the equals
 //! sign. See docs/TACTICS.md for the three necessity and converse proofs.
+mod fibers;
 mod ray_difference;
 mod image_group;
 mod polarized;
@@ -15,6 +16,7 @@ use num_traits::{One,Signed};
 /// No public mechanism accepts one of these descriptions as a proof.
 #[derive(Clone,Debug,PartialEq,Eq)]
 pub enum RangeForm {
+    Fibers {p:u32,a:Q,b:Q,d:Q,free:bool,roots:Vec<Q>},
     RayDifference { a: Q,b: Q,d: Q,m: Q,kind: u8 },
     ImagePencil { p: Q, r: Q, d: Q, roots: Vec<(Q,Q)> },
     Polarized { a: Q, h: Q, c: Q, roots: Vec<(Q,Q)> },
@@ -35,7 +37,7 @@ pub enum RangeForm {
 }
 impl RangeForm {
     pub fn name(&self)->&'static str {
-        match self {Self::ImagePencil{..}=>"image_pencil",Self::Polarized{..}=>"polarized",Self::RayDifference{..}=>"ray_difference",Self::ImageGroup{..}=>"image_group",Self::GraphPair{..}=>"graph_pair",Self::Reciprocal{..}=>"reciprocal",Self::SquareCommute{..}=>"square_commute",Self::ImagePivot{..}=>"image_pivot",Self::RayQuotient{..}=>"ray_quotient",Self::EvenShift{..}=>"even_shift",Self::SquareShift{..}=>"square_shift",Self::SlicePair{..}=>"slice_pair",Self::Character{..}=>"product_character",Self::Orbit{..}=>"product_orbit",Self::UpperRay{..}=>"upper_ray",Self::Multiplier{..}=>"multiplier_group",Self::Idempotent{..}=>"image_retraction"}
+        match self {Self::Fibers{..}=>"fibers",Self::ImagePencil{..}=>"image_pencil",Self::Polarized{..}=>"polarized",Self::RayDifference{..}=>"ray_difference",Self::ImageGroup{..}=>"image_group",Self::GraphPair{..}=>"graph_pair",Self::Reciprocal{..}=>"reciprocal",Self::SquareCommute{..}=>"square_commute",Self::ImagePivot{..}=>"image_pivot",Self::RayQuotient{..}=>"ray_quotient",Self::EvenShift{..}=>"even_shift",Self::SquareShift{..}=>"square_shift",Self::SlicePair{..}=>"slice_pair",Self::Character{..}=>"product_character",Self::Orbit{..}=>"product_orbit",Self::UpperRay{..}=>"upper_ray",Self::Multiplier{..}=>"multiplier_group",Self::Idempotent{..}=>"image_retraction"}
     }
 }
 // A nonconstant odd degree polynomial in the indicated variable only is onto.
@@ -68,6 +70,7 @@ pub(crate) fn classify(lhs:&Poly,rhs:&Poly)->Option<RangeForm>{
     for (m,lambda) in diff.terms(){
         let [(Atom::F(arg),1)]=m.factors() else {continue};
         let right=Poly::f((**arg).clone()).sub(&diff.scale(&lambda.recip()));
+        if let Some(form)=fibers::classify(arg,&right){return Some(form)}
         if let Some(form)=image_group::classify(arg,&right){return Some(form)}
         if let Some(form)=reciprocal::classify(arg,&right){return Some(form)}
         if let Some(form)=graph_pair::classify(arg,&right){return Some(form)}

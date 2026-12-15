@@ -2083,3 +2083,25 @@ fn signed_layer_signs_boundaries_and_rejects() {
     let boundary=Kernel::new(f(x().pow(3)),f(x().pow(3).neg())).unwrap();
     assert!(boundary.verify_arbitrary(vec![],vec![witness]).is_err());
 }
+
+#[test]
+fn fibers_require_odd_dilation_and_exact_separation() {
+    let lhs = |p| f(x().pow(p).mul(&x().scale(&q(2)).sub(&f(y()).scale(&q(3)))));
+    let prod = |p| f(x().pow(p).mul(&y()).scale(&q(2)));
+    let v = |p| x().pow(p).mul(&f(x())).scale(&q(2));
+    let mut k = Kernel::new(lhs(3), v(3).add(&prod(3))).unwrap();
+    assert_eq!(k.classify_range().unwrap(), "fibers");
+    assert!(k.conclude().complete);
+    assert_eq!(k.conclude().families.len(), 2);
+    for (l, r) in [
+        (lhs(2), v(2).add(&prod(2))),
+        (lhs(3), v(3).add(&prod(3).scale(&q(2)))),
+        (lhs(3), v(3).add(&prod(1))),
+        (lhs(3), f(y()).add(&prod(3))),
+        (lhs(3), v(3).add(&prod(3)).add(&c(1))),
+    ] {
+        let mut bad = Kernel::new(l, r).unwrap();
+        assert!(bad.classify_range().is_err());
+        assert!(!bad.conclude().complete);
+    }
+}

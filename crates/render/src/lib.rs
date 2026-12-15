@@ -1350,6 +1350,8 @@ pub fn render_facts(k: &Kernel, facts: &[Fact]) -> String {
 pub fn fmt_range(form:&fe_kernel::RangeForm)->Vec<String>{
     use fe_kernel::RangeForm::*;
     match form {
+        Fibers{free:true,b,d,..}=>vec!["f(t) = 0".into(),format!("f(t) = ({})·t+C（C は任意の実数）",d/b)],
+        Fibers{roots,..}=>roots.iter().map(|t|format!("f(t) = ({t})·t")).collect(),
         RayQuotient{slopes,a,k,n,..}=>{
             let ms = match slopes {
                 None => "任意の実数".to_owned(),
@@ -1410,6 +1412,12 @@ H(t)=F⁻¹(ct)/a は加法的で H(x²)=xg(x)。非零 u∈D を固定し H((2u
 m=g(1) とすれば 2H(x)=mx+g(x)。従って δ(x)=g(x)−mx は δ(xu)=xδ(u)+uδ(x) を満たす。
 g(aH(t))=ct と有理数倍の加法性から g(H(t))=(c/a)t。t=1 で m²=c/a、H(t)=mt+δ(t)/2 を代入して δ(δ(t))=−3mδ(t)。
 両辺を t² で比較すると 2δ(t)²=0。従って f(t)=mt+h。逆にこの形で am²=c なら元の式を満たす。"),
+        Fibers{a,b,d,p,..}=>format!("【積の等値類と零点】必要なら変数を交換し
+ f(x^p(ax+b f(y)))=V(x)+f(d x^p y), p={p}, a={a}, b={b}, d={d} と書く。c=f(0) とすると V(0)=0。V は非零倍率を除き x の正整数乗、f(非零定数×x の正整数乗) の正整数乗、または x^p f(x)。よって定数解なら零に限る。
+非定数とする。f(u)=f(v) なら p は奇数なので全ての実数 r=d x^p で f(ru)=f(rv)。よって f(t)=c なら t=0。非零点同士の一致は倍率 h≠0 で全ての t に対し f(ht)=f(t) となることを意味する。
+c=0 なら y=0 より V(x)=f(a x^(p+1))。非零 y に対し x=−b f(y)/a≠0 と置くと左辺は零。x を hx に変えても右辺は不変なので左辺の引数は再び零、従って h=1。よって単射。(-x,-y) と (x,y) の比較で f は奇関数。先の零点で f(d x^p y)=−f(a x^(p+1)) より b f(y)=d y。
+c≠0 なら z=−bc/a≠0 として y=0 で V(z)=0。V(0)=V(z)=0 から V(x)=k x^p f(x) に限り f(z)=0。非零の零点 t は y=0 より t^p(at+bc)=0 を満たし z に限る。よって hz=z、再び単射。x=z の式から b(f(y)−c)=d y。代入して x^(p+1) と x^p の係数を比較すると a=k=d が必要十分。
+零関数と原点を通る候補直線は直接代入して恒等式になるものだけを残した。"),
         ImagePencil{p,r,d,..}=>format!("【像の一次係数】変数を必要に応じ交換し Y を一変数の奇数次多項式の値とする。Y は全実数を動く。
  f(U(x)+W(x)f(Y))=V(x)+dx f(Y), W(x)=px+r f(x), p={p}, r={r}, d={d}。
 S=f(R) を T_x(s)=V(x)+dxs (x≠0) は自身の中へ写す。傾き −1 の対合で平行移動を挟むと逆移動。各 T_x に逆傾きの写像を合成すると平行移動なので逆写像も使える。
@@ -1523,5 +1531,5 @@ W 上で δ=T−cI とすると (＊) は積の微分則で、δ²=(β/2−2c)δ
         Multiplier{a,b}=>format!("独立な奇数次多項式を各変数として取り直し、g=({a})f, b={b} とする。すると g(x(1+g(y)))=g(x)+bxg(y)。従って g(x)−bx は倍率 1+g(y) で不変。倍率 0 があれば g(x)=bx+C。そうでなければ倍率が生成する乗法群 H 上の作用でも不変。H={{1}} なら g=0。以下 h₀∈H, h₀≠1 とする。\n任意の r≠0 に対し x=r/b とおくと、Tᵣ(h)=1+g(hx)=rh+1+g(x)−r は H を H に写す。この差から H−H に r(h₀−1) が含まれ、H−H=R。H+t⊂H なら反射 T₋₁ で共役して H−t⊂H、従って t は周期。非零周期があれば t(H−H)=R も周期となり 0∉H に矛盾。従って H に入る平行移動は恒等のみ。Tᵣ と T₁/ᵣ の合成は恒等なので Tᵣ は H 上全単射。同じ傾きの自己同型は互いの逆との合成が平行移動なので一意。従って Tᵣ は h↦h₀h と可換で切片は 0。ゆえに x≠0 で g(x)=bx−1。\n【検算】零関数と直線は直接成立。最後の族も倍率が非零なら入力の零・非零が変わらず、倍率が 0 なら g(0)=−1 で直線に帰着する。"),
         Idempotent{a}=>format!("独立な奇数次多項式を各変数として取り直し g=({a})f とおく。P(x,y): g(g(x)+xg(y))=g(x)+g(xy)。従って g(u)=g(v) なら任意の x で g(xu)=g(xv)。定数解は零。非定数なら g(u)=g(0) は u=0 に限る。\ns=g(1), b=g(−1), z=g(0) とする。P(1,y) より s+g(y) は固定点。P(−1,−1) で z=b+s だから g(z)=z=g(0)、従って z=0。P(x,0) は g(g(x))=g(x) を与える。g(h)=s なら P(h,−1) で g(s−hs)=s+g(−h)=s+b=0。s≠0 なので h=1。任意の u≠0 で g(u)=g(g(u)) を倍率 1/g(u) で移すと g(u/g(u))=s。よって u=g(u)。\n【検算】g=0 と g(t)=t は共に P を満たす。"),
     };
-    format!("方程式: {}（任意の実数 x, y について）\n【結論】{}\n【証明】{}\n",fmt_equation(k),match form {Polarized{roots,..}|ImagePencil{roots,..}|ImageGroup{roots,..} if roots.is_empty()=>"解なし".to_string(),GraphPair{roots,..} if roots.is_empty()=>"解なし".to_string(),_=>fmt_range(form).join("、 ")},proof)
+    format!("方程式: {}（任意の実数 x, y について）\n【結論】{}\n【証明】{}\n",fmt_equation(k),match form {Fibers{roots,..} if roots.is_empty()=>"解なし".to_string(),Polarized{roots,..}|ImagePencil{roots,..}|ImageGroup{roots,..} if roots.is_empty()=>"解なし".to_string(),GraphPair{roots,..} if roots.is_empty()=>"解なし".to_string(),_=>fmt_range(form).join("、 ")},proof)
 }
