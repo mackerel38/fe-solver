@@ -158,6 +158,10 @@ pub enum ArbPiece {
     LogMap { scale: Q, bound: u8, projection: bool },
     /// 実代数的数の対数への射影を使う全域専用の族。verify_field 参照。
     FieldMap { scale: Q, residual: bool },
+    /// f(t)=m*t+h+s*P(t-c) or m*t+h+s*R(t-c), s nonzero.
+    /// Translation and subtraction of an affine function are invertible;
+    /// in particular they cannot collapse the independent Hamel choices.
+    FieldLift { m:i8, h:i8, c:i8, s:i8, residual:bool },
     /// Slopes on positive and negative axes, each ordered by colour 0,1.
     LogCone([i8;4]),
     /// Affine rows (slope, intercept) for negative, zero, positive valuation.
@@ -291,7 +295,7 @@ fn expand(p: &Poly, breaks: &[Q], pieces: &[ArbPiece], sx: i32, sy: i32, budget:
                                 out.push(Case { value, conds: conds.clone(), choices });
                             };
                             match pc {
-                                ArbPiece::Valuation(..) | ArbPiece::LogCone(_) | ArbPiece::FieldMap { .. } | ArbPiece::LogMap { .. } => return None,
+                                ArbPiece::FieldLift{..} | ArbPiece::Valuation(..) | ArbPiece::LogCone(_) | ArbPiece::FieldMap { .. } | ArbPiece::LogMap { .. } => return None,
                                 ArbPiece::Fixed(g) => push(g.subst_vars(&[v.clone()]), None),
                                 ArbPiece::Free => push(syms.get(v, i, None), None),
                                 ArbPiece::NonNeg => push(syms.get(v, i, Some(2)), None),
@@ -705,6 +709,31 @@ fn verify_field(lhs: &Poly, rhs: &Poly, scale: &Q, residual: bool) -> Result<(),
 }
 /// 任意の区間をもつ族が方程式 lhs = rhs の解であることを確かめる（開区間の少なくとも 1 つが任意の値であること）
 pub(crate) fn verify_arbitrary(lhs: &Poly, rhs: &Poly, breaks: &[Q], pieces: &[ArbPiece]) -> Result<(), String> {
+    if let [ArbPiece::FieldLift{m,h,c,s,residual}] = pieces {
+        if !breaks.is_empty() || *s==0 {return Err("全域かつ非零倍率が必要".into())}
+        // Eliminate every f from the difference, bottom-up. Coordinates
+        // x=X+c, y=Y+c range over all R independently. The new F is
+        // *only* a placeholder for the unscaled retraction. No additivity
+        // is used. Reject outside a bounded syntax before shifting powers.
+        fn safe(p:&Poly, depth:usize)->bool {
+            depth>0 && p.terms().len()<=24 && p.terms().iter().all(|(u,_)|
+                u.factors().len()<=4 && u.factors().iter().all(|(a,n)| *n<=4 && match a {
+                    Atom::Var(0..=1)=>true, Atom::F(t)=>safe(t,depth-1), _=>false
+                }))
+        }
+        let diff=lhs.sub(rhs);
+        if !safe(&diff,4){return Err("平行移動の展開上限".into())}
+        let center=Poly::int(i64::from(*c));
+        let lift=diff.transform(&mut |a|match a {
+            Atom::Var(i)=>Poly::var(i).add(&center),
+            Atom::F(t)=>t.scale(&crate::poly::q(i64::from(*m)))
+                .add(&Poly::int(i64::from(*h)))
+                .add(&Poly::f(t.sub(&center)).scale(&crate::poly::q(i64::from(*s)))),
+            z=>Poly::from_atom(z),
+        });
+        return verify_field(&lift,&Poly::zero(),&crate::poly::q(1),*residual);
+    }
+    if pieces.iter().any(|p|matches!(p,ArbPiece::FieldLift{..})){return Err("区間との混用不可".into())}
     if let [ArbPiece::Valuation(r)] = pieces {
         if !breaks.is_empty() {return Err("付値は全域専用".into())}
         return crate::valuation::verify(lhs,rhs,r);

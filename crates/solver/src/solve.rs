@@ -261,6 +261,26 @@ fn solve_once(lhs: Poly, rhs: Poly, timeout: Duration, width: f64) -> Result<Sol
             }
         }
     }
+    if !concl.complete && add_found.is_none() && arb_found.is_none() && qs_found.is_none() && alg_found.is_none() {
+        // Try translated coordinates and an affine trend only after existing certificates.
+        'lift: for c in [0,1,-1] {
+            for m in [0,1,-1,2,-2] {
+                for h in [0,1,-1] {
+                    if (m,h,c)==(0,0,0) {continue;}
+                    for s0 in [1,-1,2,-2] {
+                        for residual in [false,true] {
+                            let piece=fe_kernel::ArbPiece::FieldLift{m,h,c,s:s0,residual};
+                            if let Ok(fam)=s.e.k.verify_arbitrary(vec![],vec![piece]) {
+                                arb_found=Some(fam);
+                                *s.stats.entry("field_lift".into()).or_default()+=1;
+                                break 'lift;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
     // 健全性の確認: 解の集合を決めた（complete / special）のに、任意の区間をもつ族（無数の、区分的な式で書けない解を含む）が
     // 解なら矛盾。そのときは内部エラーとして報告する（起きてはならない）。有理数と無理数で式を変える族も同じ
     // （多項式・区分的な式で書けず、加法的関数 + 多項式の形でもない）

@@ -819,3 +819,18 @@ ImagePencil の表示: f(Y)=mY+h のとき右辺の dx f(Y) には dxh も残る
   なら左辺は零、少なくとも一方が環内なら引数は環内。核の次数制限あり。
 
 テスト: valuation_checks_ties_intercepts_and_domain、tactic_valuation_outside。
+
+## FieldLift：一次式を引いた残差の乗法性
+
+全域の候補 f(t)=mt+h+sG(t-c)（s≠0）で、G は FieldMap の倍率 1 の
+射影型または残差型。左右差の変数を X+c, Y+c に取り直し、f を内側から
+逐次置換して得た恒等式を、核の verify_field で再検査する。G の加法性は
+使わない。非零倍率・一次式の加算・入力の平行移動は可逆なので、異なる
+ハメル基底上の選択から得る異なる解の個数は減らない。部分区間との混在、
+倍率 0、構文上限を超える展開は拒否。証明は存在のみで全解を主張しない。
+
+例：D(t)=f(t)-mt-h とすると、非零有理数 k について
+s D(c+k(x-c)(y-c))=λ D(x)D(y) は λ=k（射影型）、λ=sgn(k)
+（残差型）で成立。積が零のときも成立する。
+探索は m=0,±1,±2、h,c=0,±1、s=±1,±2 の有限部分。
+テスト：field_lift_checks_center_trend_and_domain、tactic_field_lift_outside。

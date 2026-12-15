@@ -176,6 +176,7 @@ fn tactic_arbitrary_family() {
             ArbPiece::Choice(_, _) => "Choice",
             ArbPiece::LogMap { .. } => "LogMap",
             ArbPiece::LogCone(_) => "LogCone",
+            ArbPiece::FieldLift{..} => "FieldLift",
             ArbPiece::Valuation(_) => "Valuation",
             ArbPiece::FieldMap { .. } => "FieldMap",
             ArbPiece::Fixed(_) => "Fixed",
@@ -1254,5 +1255,39 @@ fn tactic_valuation_outside() {
         assert!(matches!(fam.pieces(),[fe_kernel::ArbPiece::Valuation(_)]));
         assert!(Kernel::new(l,r).unwrap().verify_arbitrary(vec![],fam.pieces().to_vec()).is_ok());
         assert!(fe_solver::solve::report(&out).contains("付値の層"));
+    }
+}
+
+#[test]
+fn tactic_field_lift_outside() {
+    for (m,h,c,k,x,y) in [(1,1,0,3,"x","y"),(-1,0,-1,-5,"y","x"),(2,-1,1,7,"x","y")] {
+        let z=format!("(({k})*({x}-({c}))*({y}-({c}))+({c}))");
+        let g=|v:&str| format!("(f({v})-({m})*{v}-({h}))");
+        for n in [k,if k<0 {-1} else {1}] {
+            let eq=format!("{}=({n})*{}*{}",g(&z),g(x),g(y));
+            let (l,r,out)=run(&eq,1);
+            let fam=out.arb_found.as_ref().expect(&eq);
+            assert!(matches!(fam.pieces(),[fe_kernel::ArbPiece::FieldLift{..}]),"{eq}");
+            assert!(Kernel::new(l,r).unwrap().verify_arbitrary(vec![],fam.pieces().to_vec()).is_ok());
+            assert!(fe_solver::solve::report(&out).contains("アフィン補正付き倍率分解"));
+        }
+    }
+}
+
+#[test]
+fn canceled_arguments_in_field_and_cone_reports() {
+    use fe_kernel::{ArbPiece::*, poly::q};
+    for (eq,piece) in [
+        ("f(x*y)+f(x-y)=f(x)*f(y)+f(x-y)", FieldMap{scale:q(1),residual:false}),
+        ("f(x*y)+f(x-y)=f(x)*f(y)+f(x-y)", FieldMap{scale:q(1),residual:true}),
+        ("f(3*x*f(y)+3*y*f(x))+f(x-y)=3*x*y+3*f(x)*f(y)+f(x-y)", LogCone([1,-1,1,-1])),
+    ] {
+        let (l,r)=parse_general(eq).unwrap();
+        let k=Kernel::new(l,r).unwrap();
+        let fam=k.verify_arbitrary(vec![],vec![piece]).unwrap();
+        let report=fe_render::render_arb_exist(&k,&fam);
+        assert!(report.contains("共通項を消去する"));
+        assert!(report.contains("この差に残った f の引数だけ"));
+        assert!(report.contains("消えた項には条件を課さない"));
     }
 }

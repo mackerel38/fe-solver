@@ -763,7 +763,7 @@ fn piece_within(g: &Poly, pc: &fe_kernel::ArbPiece, lo: &Option<Q>, hi: &Option<
     use fe_kernel::ArbPiece;
     use num_traits::{Signed, Zero};
     match pc {
-        ArbPiece::Valuation(..) | ArbPiece::LogCone(_) | ArbPiece::FieldMap { .. } | ArbPiece::LogMap { .. } => false,
+        ArbPiece::FieldLift{..} | ArbPiece::Valuation(..) | ArbPiece::LogCone(_) | ArbPiece::FieldMap { .. } | ArbPiece::LogMap { .. } => false,
         ArbPiece::Fixed(h) => h == g,
         ArbPiece::Free => true,
         ArbPiece::Choice(a, b) => a == g || b == g,
@@ -939,6 +939,10 @@ pub fn fmt_arb(fam: &fe_kernel::ArbFamily) -> String {
     let n = Names::plain();
     let br = fam.breaks();
     let pcs = fam.pieces();
+    if let [ArbPiece::FieldLift{m,h,c,s,residual}] = pcs {
+        let g=if *residual {"t/a(t)"} else {"sgn(t)a(t)"};
+        return format!("K を実代数的数体、A を R から正の K 元の対数空間への任意の有理線形射影とする。t≠0 で a(t)=exp(A(log|t|))、a(0)=1 とし、G(t)={g}（G(0)=0）、f(t)=({m})t+({h})+({s})G(t−({c}))。");
+    }
     if let [ArbPiece::Valuation(r)] = pcs {
         return format!("有理数体上自明な任意の付値 v:R→Q∪{{∞}}（加法表記、v(0)=∞）を取る。v(t) が負・零・正（∞を含む）の順に (m,b) を {:?} から選び、f(t)=mt+b とする。",r);
     }
@@ -954,7 +958,7 @@ pub fn fmt_arb(fam: &fe_kernel::ArbFamily) -> String {
     }
     let desc = |p: &ArbPiece| -> (bool, String) {
         match p {
-            ArbPiece::Valuation(..) | ArbPiece::LogCone(_) | ArbPiece::FieldMap { .. } | ArbPiece::LogMap { .. } => unreachable!(),
+            ArbPiece::FieldLift{..} | ArbPiece::Valuation(..) | ArbPiece::LogCone(_) | ArbPiece::FieldMap { .. } | ArbPiece::LogMap { .. } => unreachable!(),
             ArbPiece::Fixed(g) => (true, fmt_poly(g, &n)),
             ArbPiece::Free => (false, "任意の値".into()),
             ArbPiece::NonNeg => (false, "0 以上の任意の値".into()),
@@ -1023,11 +1027,19 @@ pub fn fmt_arb(fam: &fe_kernel::ArbFamily) -> String {
 
 /// 任意の区間をもつ族による病的な解の存在の説明（検証核の検証 verify_arbitrary の内容）
 pub fn render_arb_exist(_k: &Kernel, fam: &fe_kernel::ArbFamily) -> String {
+    if let [fe_kernel::ArbPiece::FieldLift{c,residual,..}] = fam.pieces() {
+        let rule=if *residual {
+            "r=G(X), s=G(Y) とおく。引数は零または r^i s^j H(a(X),a(Y))。H は非零係数が同符号なので符号一定の非零代数的数。G は r,s を固定し H をその符号に写す。"
+        } else {
+            "引数は零または X^i Y^j H(G(X),G(Y))。H は有理係数多項式で値が K に属すので、G は H の値を固定し、X,Y を G(X),G(Y) に置換する。"
+        };
+        return format!("【病的な解の存在：アフィン補正付き倍率分解】\n{}\n両辺の差で共通項を消去し、x=X+({c}), y=Y+({c}) と変数を取り直して上の f の式を内側から代入する。整理後の差に残る G の引数だけを順に扱う。G は零を含めて乗法的。{rule}以上で差が形式的に零となる。正の代数的数の対数は可算な有理ベクトル空間で、その基底を実数のハメル基底に延長し、追加元ごとに 0 または log 2 を独立指定できる。平行移動と一次式の加算と非零倍率は可逆なので異なる選択は異なる解となる。連続体濃度を超える解があり有限区分多項式では尽くせない。全解の決定ではない。\n",fmt_arb(fam));
+    }
     if let [fe_kernel::ArbPiece::Valuation(..)] = fam.pieces() {
         return format!("【病的な解の存在：付値の層】\n{}\n両辺の差をとり、各変数が零かどうかで分けて内側から展開する。各引数で各変数の指数は2以下。単項式の付値は指数と変数の付値の内積。最小値が一意なら和の付値はその値、同点ならそれ以上の全符号を許す。同点で和が零になる場合も∞として正の側に含める。可能な傾きと切片が一致する場合だけ置換し、全場合で恒等的に差が零。付値の比較は座標軸と絶対比1/2,1,2の境界および間の各領域を調べれば尽くせる。\n実数の超越基底の各元に独立に −1,0,1 の重みを指定し、多項式の項の最小重みをとる。最小部分の積が非零なので乗法について加法的で、商に延ばせる。付値延長定理で実数体へ延長できる（代数元の最小多項式で最小付値が重なるので値は有理数）。一次式の異なる二つの重みを選べば、交点は有理数に限られるので各超越基底元の絶対値に適当な符号を付けた入力で選択を復元できる。よって連続体濃度を超える解があり有限区分多項式では尽くせない。全解の決定ではない。\n",fmt_arb(fam));
     }
     if let [fe_kernel::ArbPiece::LogCone(_)] = fam.pieces() {
-        return format!("【病的な解の存在：積の二色分解】\n{}\n非零有理数倍と正整数乗で色は不変。同色同士の積も同色（対数の和）。x,y の正負零を分け、非零変数と積の色はこの条件が許す全通りを調べる。単項式では xy の共通乗をくくり、残る因子との色が同じならその色を使う。定数は色0、零では f(0)=0。色によらず倍率が同じなら絶対値の多項式の係数が同符号であることから引数の符号だけで評価できる。内側から順に置換すると全場合で両辺が形式的に一致する。正の有理数の対数の張る可算な空間の基底を実数のハメル基底に延長し、追加元ごとに ±1 を独立に指定する。少なくとも片方の半直線で倍率が異なるため、その符号で各追加元の指数関数値の絶対値を持つ入力を取れば選択を復元できる。解は連続体濃度を超え、有限区分多項式では尽くせない。全解の決定ではない。\n",fmt_arb(fam));
+        return format!("【病的な解の存在：積の二色分解】\n{}\nまず両辺の差をとり、共通項を消去する。以下で評価する引数はこの差に残った f の引数だけで、消えた項には条件を課さない。非零有理数倍と正整数乗で色は不変。同色同士の積も同色（対数の和）。x,y の正負零を分け、非零変数と積の色はこの条件が許す全通りを調べる。単項式では xy の共通乗をくくり、残る因子との色が同じならその色を使う。定数は色0、零では f(0)=0。色によらず倍率が同じなら絶対値の多項式の係数が同符号であることから引数の符号だけで評価できる。内側から順に置換すると全場合で両辺が形式的に一致する。正の有理数の対数の張る可算な空間の基底を実数のハメル基底に延長し、追加元ごとに ±1 を独立に指定する。少なくとも片方の半直線で倍率が異なるため、その符号で各追加元の指数関数値の絶対値を持つ入力を取れば選択を復元できる。解は連続体濃度を超え、有限区分多項式では尽くせない。全解の決定ではない。\n",fmt_arb(fam));
     }
     if let [fe_kernel::ArbPiece::FieldMap {residual,..}] = fam.pieces() {
         let rule=if *residual {
@@ -1035,7 +1047,7 @@ pub fn render_arb_exist(_k: &Kernel, fam: &fe_kernel::ArbFamily) -> String {
         } else {
             "P(t)=sgn(t) a(t) は値が K に属し K 上で恒等。各引数は零か x^i y^j H(P(x),P(y)) で H は有理係数多項式。その値は K に属するので、P の値は P(x)^i P(y)^j H(P(x),P(y))。H が零でもよい。"
         };
-        return format!("【病的な解の存在：代数的倍率分解】\n{}。倍率を除いた写像は A の加法性から乗法的で、零を零に写す。{rule}内側からこの変換と倍率の乗算を行うと、両辺は形式多項式として一致する。\n正の代数的数は正の整数乗根で閉じるので対数は可算な有理ベクトル空間。その基底を実数のハメル基底に延長し、補った各基底元を独立に 0 または log 2 に写せる。非零倍率ゆえ異なる射影は異なる解を与え、連続体濃度より多いため有限区分多項式では尽くせない。全解の決定ではない。\n",fmt_arb(fam));
+        return format!("【病的な解の存在：代数的倍率分解】\n{}。まず両辺の差をとり、共通項を消去する。以下で評価する引数はこの差に残った f の引数だけで、消えた項には条件を課さない。倍率を除いた写像は A の加法性から乗法的で、零を零に写す。{rule}内側からこの変換と倍率の乗算を行うと、両辺は形式多項式として一致する。\n正の代数的数は正の整数乗根で閉じるので対数は可算な有理ベクトル空間。その基底を実数のハメル基底に延長し、補った各基底元を独立に 0 または log 2 に写せる。非零倍率ゆえ異なる射影は異なる解を与え、連続体濃度より多いため有限区分多項式では尽くせない。全解の決定ではない。\n",fmt_arb(fam));
     }
     if let [fe_kernel::ArbPiece::LogMap {projection,..}] = fam.pieces() {
         return format!("【病的な解の存在】\n{}。\n倍率を除いた関数を χ とすると、χ は零も含めて乗法的で χ(χ(t))={}。χ の引数を内側から単項式に整理し、係数は分子・分母が固定範囲内なので不変、変数には乗法性と合成則を使う。x,y,χ(x),χ(y) の多項式として両辺は一致する。固定する有限個の対数の張る空間の基底を実数のハメル基底に延長し、残りの各基底元ごとに保存または{}を選べる。解は連続体濃度を超え、有限区分多項式で表せないものを含む。全解の決定ではない。\n",

@@ -2031,3 +2031,33 @@ fn valuation_checks_ties_intercepts_and_domain() {
     assert!(k.verify_arbitrary(vec![],vec![Valuation([(1,0),(1,0),(1,1)])]).is_err());
     assert!(k.verify_arbitrary(vec![],vec![shifted]).is_ok());
 }
+
+#[test]
+fn field_lift_checks_center_trend_and_domain() {
+    let x = || Poly::var(0).sub(&c(1));
+    let y = || Poly::var(1).sub(&c(1));
+    use fe_kernel::ArbPiece::{FieldLift, Free};
+    // G(x)=f(x+1)-2(x+1)+1. Test multiplicativity with a negative
+    // multiplier to distinguish G(-3)=-3 from G(-3)=-1.
+    let g = |u: Poly| {
+        let z = u.add(&c(1));
+        f(z.clone()).sub(&z.scale(&q(2))).add(&c(1))
+    };
+    for (residual, factor) in [(false, -3), (true, -1)] {
+        let piece = FieldLift { m: 2, h: -1, c: 1, s: 1, residual };
+        let k = Kernel::new(g(x().mul(&y()).scale(&q(-3))),g(x()).mul(&g(y())).scale(&q(factor))).unwrap();
+        assert!(k.verify_arbitrary(vec![], vec![piece.clone()]).is_ok());
+        for bad in [
+            FieldLift { m: 2, h: -1, c: 1, s: 0, residual },
+            FieldLift { m: 2, h: -1, c: 1, s: 1, residual: !residual },
+            FieldLift { m: 2, h: -1, c: 0, s: 1, residual },
+            FieldLift { m: 2, h: 0, c: 1, s: 1, residual },
+        ] {
+            assert!(k.verify_arbitrary(vec![], vec![bad]).is_err());
+        }
+        assert!(k.verify_arbitrary(vec![q(0)], vec![piece.clone()]).is_err());
+        assert!(k.verify_arbitrary(vec![q(0)], vec![Free,piece.clone(),Free]).is_err());
+        let nonadd = Kernel::new(g(x().add(&y())),g(x()).add(&g(y()))).unwrap();
+        assert!(nonadd.verify_arbitrary(vec![], vec![piece]).is_err());
+    }
+}
