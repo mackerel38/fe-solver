@@ -2004,3 +2004,30 @@ fn log_cone_only_verified_colours_and_slopes() {
         assert!(Kernel::new(l,r).unwrap().verify_arbitrary(vec![],vec![cone.clone()]).is_err());
     }
 }
+
+#[test]
+fn valuation_checks_ties_intercepts_and_domain() {
+    use fe_kernel::ArbPiece::{Free, Valuation};
+    // Remove the small part: f is the identity outside the valuation ring
+    // plus one, and the identity inside. The second summand cannot change
+    // the weight of the factor 4y if y is outside the ring.
+    let xy=x().mul(&y());
+    let shifted=Valuation([(1,1),(1,0),(1,0)]);
+    let relation=|a:i64| {
+        let delta=x().mul(&f(y()).sub(&y()));
+        Kernel::new(f(xy.scale(&q(a)).add(&delta)),f(xy.clone()).add(&delta).add(&xy.scale(&q(a-1)))).unwrap()
+    };
+    let k=relation(4);
+    assert!(k.verify_arbitrary(vec![],vec![shifted.clone()]).is_ok());
+    assert!(k.verify_arbitrary(vec![q(0)],vec![shifted.clone()]).is_err());
+    assert!(k.verify_arbitrary(vec![q(0)],vec![Free,shifted.clone(),Free]).is_err());
+    assert!(k.verify_arbitrary(vec![],vec![Valuation([(1,0);3])]).is_err());
+    assert!(relation(0).verify_arbitrary(vec![],vec![shifted.clone()]).is_err());
+    // x and y can have equal negative weight but x+y can be a unit or zero.
+    let k=Kernel::new(f(x().add(&y())),f(x()).add(&y())).unwrap();
+    assert!(k.verify_arbitrary(vec![],vec![shifted.clone()]).is_err());
+    // Never treat zero as a unit; a nonzero last intercept is visible at 0.
+    let k=Kernel::new(f(c(0)),c(0)).unwrap();
+    assert!(k.verify_arbitrary(vec![],vec![Valuation([(1,0),(1,0),(1,1)])]).is_err());
+    assert!(k.verify_arbitrary(vec![],vec![shifted]).is_ok());
+}

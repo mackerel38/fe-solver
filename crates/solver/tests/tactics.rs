@@ -176,6 +176,7 @@ fn tactic_arbitrary_family() {
             ArbPiece::Choice(_, _) => "Choice",
             ArbPiece::LogMap { .. } => "LogMap",
             ArbPiece::LogCone(_) => "LogCone",
+            ArbPiece::Valuation(_) => "Valuation",
             ArbPiece::FieldMap { .. } => "FieldMap",
             ArbPiece::Fixed(_) => "Fixed",
         };
@@ -1237,5 +1238,21 @@ fn image_pencil_intercept_output() {
         let lhs=u.add(&z.scale(&fe_kernel::poly::q(d*h))).add(&Poly::int(h));
         assert_eq!(lhs,v.add(&z.scale(&fe_kernel::poly::q(d*h))));
         assert_eq!(lhs==v,h==0);
+    }
+}
+
+#[test]
+fn tactic_valuation_outside() {
+    for eq in [
+        "f(3*x*y+x*f(y))=f(x*y)+2*x*y+x*f(y)",
+        "f(-4*y*x+y*f(x))=f(y*x)-5*y*x+y*f(x)",
+        "f((x-f(x))*(y-f(y))+3*f(x)^2+5*f(y)^2)=3*f(x)^2+5*f(y)^2",
+    ] {
+        let (l,r,out)=run(eq,1);
+        assert_eq!(out.status,"special_exist","{eq}");
+        let fam=out.arb_found.as_ref().unwrap();
+        assert!(matches!(fam.pieces(),[fe_kernel::ArbPiece::Valuation(_)]));
+        assert!(Kernel::new(l,r).unwrap().verify_arbitrary(vec![],fam.pieces().to_vec()).is_ok());
+        assert!(fe_solver::solve::report(&out).contains("付値の層"));
     }
 }

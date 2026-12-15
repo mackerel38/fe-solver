@@ -763,7 +763,7 @@ fn piece_within(g: &Poly, pc: &fe_kernel::ArbPiece, lo: &Option<Q>, hi: &Option<
     use fe_kernel::ArbPiece;
     use num_traits::{Signed, Zero};
     match pc {
-        ArbPiece::LogCone(_) | ArbPiece::FieldMap { .. } | ArbPiece::LogMap { .. } => false,
+        ArbPiece::Valuation(..) | ArbPiece::LogCone(_) | ArbPiece::FieldMap { .. } | ArbPiece::LogMap { .. } => false,
         ArbPiece::Fixed(h) => h == g,
         ArbPiece::Free => true,
         ArbPiece::Choice(a, b) => a == g || b == g,
@@ -939,6 +939,9 @@ pub fn fmt_arb(fam: &fe_kernel::ArbFamily) -> String {
     let n = Names::plain();
     let br = fam.breaks();
     let pcs = fam.pieces();
+    if let [ArbPiece::Valuation(r)] = pcs {
+        return format!("有理数体上自明な任意の付値 v:R→Q∪{{∞}}（加法表記、v(0)=∞）を取る。v(t) が負・零・正（∞を含む）の順に (m,b) を {:?} から選び、f(t)=mt+b とする。",r);
+    }
     if let [ArbPiece::LogCone([a,b,c,d])] = pcs {
         return format!("任意の有理線形写像 L:R→Q（正の有理数の対数で零）を選ぶ。f(0)=0。t≠0 の色を L(log|t|)>0 なら1、他は0とする。f(t)/t は色0,1の順に t>0 で ({a},{b})、t<0 で ({c},{d})。");
     }
@@ -951,7 +954,7 @@ pub fn fmt_arb(fam: &fe_kernel::ArbFamily) -> String {
     }
     let desc = |p: &ArbPiece| -> (bool, String) {
         match p {
-            ArbPiece::LogCone(_) | ArbPiece::FieldMap { .. } | ArbPiece::LogMap { .. } => unreachable!(),
+            ArbPiece::Valuation(..) | ArbPiece::LogCone(_) | ArbPiece::FieldMap { .. } | ArbPiece::LogMap { .. } => unreachable!(),
             ArbPiece::Fixed(g) => (true, fmt_poly(g, &n)),
             ArbPiece::Free => (false, "任意の値".into()),
             ArbPiece::NonNeg => (false, "0 以上の任意の値".into()),
@@ -1020,6 +1023,9 @@ pub fn fmt_arb(fam: &fe_kernel::ArbFamily) -> String {
 
 /// 任意の区間をもつ族による病的な解の存在の説明（検証核の検証 verify_arbitrary の内容）
 pub fn render_arb_exist(_k: &Kernel, fam: &fe_kernel::ArbFamily) -> String {
+    if let [fe_kernel::ArbPiece::Valuation(..)] = fam.pieces() {
+        return format!("【病的な解の存在：付値の層】\n{}\n両辺の差をとり、各変数が零かどうかで分けて内側から展開する。各引数で各変数の指数は2以下。単項式の付値は指数と変数の付値の内積。最小値が一意なら和の付値はその値、同点ならそれ以上の全符号を許す。同点で和が零になる場合も∞として正の側に含める。可能な傾きと切片が一致する場合だけ置換し、全場合で恒等的に差が零。付値の比較は座標軸と絶対比1/2,1,2の境界および間の各領域を調べれば尽くせる。\n実数の超越基底の各元に独立に −1,0,1 の重みを指定し、多項式の項の最小重みをとる。最小部分の積が非零なので乗法について加法的で、商に延ばせる。付値延長定理で実数体へ延長できる（代数元の最小多項式で最小付値が重なるので値は有理数）。一次式の異なる二つの重みを選べば、交点は有理数に限られるので各超越基底元の絶対値に適当な符号を付けた入力で選択を復元できる。よって連続体濃度を超える解があり有限区分多項式では尽くせない。全解の決定ではない。\n",fmt_arb(fam));
+    }
     if let [fe_kernel::ArbPiece::LogCone(_)] = fam.pieces() {
         return format!("【病的な解の存在：積の二色分解】\n{}\n非零有理数倍と正整数乗で色は不変。同色同士の積も同色（対数の和）。x,y の正負零を分け、非零変数と積の色はこの条件が許す全通りを調べる。単項式では xy の共通乗をくくり、残る因子との色が同じならその色を使う。定数は色0、零では f(0)=0。色によらず倍率が同じなら絶対値の多項式の係数が同符号であることから引数の符号だけで評価できる。内側から順に置換すると全場合で両辺が形式的に一致する。正の有理数の対数の張る可算な空間の基底を実数のハメル基底に延長し、追加元ごとに ±1 を独立に指定する。少なくとも片方の半直線で倍率が異なるため、その符号で各追加元の指数関数値の絶対値を持つ入力を取れば選択を復元できる。解は連続体濃度を超え、有限区分多項式では尽くせない。全解の決定ではない。\n",fmt_arb(fam));
     }

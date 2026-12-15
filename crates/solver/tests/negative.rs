@@ -102,6 +102,10 @@ fn arb_member(fam: &fe_kernel::ArbFamily, seed: u64) -> impl Fn(&Q) -> Q + '_ {
             // 素数の対数は一意分解から Q 上独立なので実際にこの族の元に延長可能。
             // Every retraction fixes algebraic magnitudes, hence on Q the
             // projected part is the input and the residual is its sign.
+            ArbPiece::Valuation(r) => {
+                let (m,b)=r[if t.is_zero(){2}else{1}];
+                t*q(m as i64)+q(b as i64)
+            },
             ArbPiece::LogCone(r) => t * q(r[if t.is_negative(){2}else{0}] as i64),
             ArbPiece::FieldMap {scale,residual} => {
                 if *residual {scale * t.signum()} else {scale * t}

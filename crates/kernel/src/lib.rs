@@ -50,6 +50,7 @@ pub mod clause;
 pub mod kernel;
 pub mod piecewise;
 mod cone;
+mod valuation;
 pub mod poly;
 pub mod rational;
 
