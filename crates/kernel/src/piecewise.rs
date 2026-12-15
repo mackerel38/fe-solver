@@ -162,6 +162,8 @@ pub enum ArbPiece {
     /// Translation and subtraction of an affine function are invertible;
     /// in particular they cannot collapse the independent Hamel choices.
     FieldLift { m:i8, h:i8, c:i8, s:i8, residual:bool },
+    /// Three valuation rows of (positive slope, negative slope, intercept).
+    SignedLayer([[i8;3];3]),
     /// Slopes on positive and negative axes, each ordered by colour 0,1.
     LogCone([i8;4]),
     /// Affine rows (slope, intercept) for negative, zero, positive valuation.
@@ -295,7 +297,7 @@ fn expand(p: &Poly, breaks: &[Q], pieces: &[ArbPiece], sx: i32, sy: i32, budget:
                                 out.push(Case { value, conds: conds.clone(), choices });
                             };
                             match pc {
-                                ArbPiece::FieldLift{..} | ArbPiece::Valuation(..) | ArbPiece::LogCone(_) | ArbPiece::FieldMap { .. } | ArbPiece::LogMap { .. } => return None,
+                                ArbPiece::SignedLayer(_) | ArbPiece::FieldLift{..} | ArbPiece::Valuation(..) | ArbPiece::LogCone(_) | ArbPiece::FieldMap { .. } | ArbPiece::LogMap { .. } => return None,
                                 ArbPiece::Fixed(g) => push(g.subst_vars(&[v.clone()]), None),
                                 ArbPiece::Free => push(syms.get(v, i, None), None),
                                 ArbPiece::NonNeg => push(syms.get(v, i, Some(2)), None),
@@ -709,6 +711,11 @@ fn verify_field(lhs: &Poly, rhs: &Poly, scale: &Q, residual: bool) -> Result<(),
 }
 /// 任意の区間をもつ族が方程式 lhs = rhs の解であることを確かめる（開区間の少なくとも 1 つが任意の値であること）
 pub(crate) fn verify_arbitrary(lhs: &Poly, rhs: &Poly, breaks: &[Q], pieces: &[ArbPiece]) -> Result<(), String> {
+    if let [ArbPiece::SignedLayer(rows)] = pieces {
+        if !breaks.is_empty() {return Err("符号付き付値は全域専用".into());}
+        return crate::valuation::signed(lhs,rhs,rows);
+    }
+    if pieces.iter().any(|p|matches!(p,ArbPiece::SignedLayer(_))){return Err("区間との混用不可".into())}
     if let [ArbPiece::FieldLift{m,h,c,s,residual}] = pieces {
         if !breaks.is_empty() || *s==0 {return Err("全域かつ非零倍率が必要".into())}
         // Eliminate every f from the difference, bottom-up. Coordinates

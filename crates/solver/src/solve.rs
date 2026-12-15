@@ -281,6 +281,32 @@ fn solve_once(lhs: Poly, rhs: Poly, timeout: Duration, width: f64) -> Result<Sol
             }
         }
     }
+    if !concl.complete && add_found.is_none() && arb_found.is_none() && qs_found.is_none() && alg_found.is_none() {
+        // Separate the real sign from the valuation sign. Use two rows
+        // and also try an independent third row in the homogeneous case.
+        let mut rows:Vec<[i8;3]>=vec![];
+        for b in [0,1,-1] {
+            for p in [0,1,-1] {
+                for n in [0,1,-1] {rows.push([p,n,b]);}
+            }
+            for p in [2,3,5,-2,-3,-5] {rows.push([p,-p,b]);}
+        }
+        'signed: for &a in &rows {
+            for &b in &rows {
+                if a==b || a[0]==a[1] && b[0]==b[1] {continue;}
+                if (a[0].abs()>1 || b[0].abs()>1) && (a[0]!=-b[0] || a[2]!=b[2]) {continue;}
+                for &c in &rows {
+                    if c!=a && c!=b && (a[2]!=0 || b[2]!=0 || c[2]!=0 || c[0].abs()>1) {continue;}
+                    let piece=fe_kernel::ArbPiece::SignedLayer([a,b,c]);
+                    if let Ok(fam)=s.e.k.verify_arbitrary(vec![],vec![piece]) {
+                        arb_found=Some(fam);
+                        *s.stats.entry("signed_layer".into()).or_default()+=1;
+                        break 'signed;
+                    }
+                }
+            }
+        }
+    }
     // 健全性の確認: 解の集合を決めた（complete / special）のに、任意の区間をもつ族（無数の、区分的な式で書けない解を含む）が
     // 解なら矛盾。そのときは内部エラーとして報告する（起きてはならない）。有理数と無理数で式を変える族も同じ
     // （多項式・区分的な式で書けず、加法的関数 + 多項式の形でもない）

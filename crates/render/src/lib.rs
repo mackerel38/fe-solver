@@ -763,7 +763,7 @@ fn piece_within(g: &Poly, pc: &fe_kernel::ArbPiece, lo: &Option<Q>, hi: &Option<
     use fe_kernel::ArbPiece;
     use num_traits::{Signed, Zero};
     match pc {
-        ArbPiece::FieldLift{..} | ArbPiece::Valuation(..) | ArbPiece::LogCone(_) | ArbPiece::FieldMap { .. } | ArbPiece::LogMap { .. } => false,
+        ArbPiece::SignedLayer(_) | ArbPiece::FieldLift{..} | ArbPiece::Valuation(..) | ArbPiece::LogCone(_) | ArbPiece::FieldMap { .. } | ArbPiece::LogMap { .. } => false,
         ArbPiece::Fixed(h) => h == g,
         ArbPiece::Free => true,
         ArbPiece::Choice(a, b) => a == g || b == g,
@@ -939,6 +939,9 @@ pub fn fmt_arb(fam: &fe_kernel::ArbFamily) -> String {
     let n = Names::plain();
     let br = fam.breaks();
     let pcs = fam.pieces();
+    if let [ArbPiece::SignedLayer(rows)] = pcs {
+        return format!("有理数体上自明な任意の付値 v:R→Q∪{{∞}}（加法表記、v(0)=∞）を選ぶ。v(t) が負・零・正（∞を含む）の順に [p,n,b] を {:?} から選び、t≥0 なら f(t)=pt+b、t<0 なら f(t)=nt+b。",rows);
+    }
     if let [ArbPiece::FieldLift{m,h,c,s,residual}] = pcs {
         let g=if *residual {"t/a(t)"} else {"sgn(t)a(t)"};
         return format!("K を実代数的数体、A を R から正の K 元の対数空間への任意の有理線形射影とする。t≠0 で a(t)=exp(A(log|t|))、a(0)=1 とし、G(t)={g}（G(0)=0）、f(t)=({m})t+({h})+({s})G(t−({c}))。");
@@ -958,7 +961,7 @@ pub fn fmt_arb(fam: &fe_kernel::ArbFamily) -> String {
     }
     let desc = |p: &ArbPiece| -> (bool, String) {
         match p {
-            ArbPiece::FieldLift{..} | ArbPiece::Valuation(..) | ArbPiece::LogCone(_) | ArbPiece::FieldMap { .. } | ArbPiece::LogMap { .. } => unreachable!(),
+            ArbPiece::SignedLayer(_) | ArbPiece::FieldLift{..} | ArbPiece::Valuation(..) | ArbPiece::LogCone(_) | ArbPiece::FieldMap { .. } | ArbPiece::LogMap { .. } => unreachable!(),
             ArbPiece::Fixed(g) => (true, fmt_poly(g, &n)),
             ArbPiece::Free => (false, "任意の値".into()),
             ArbPiece::NonNeg => (false, "0 以上の任意の値".into()),
@@ -1027,6 +1030,9 @@ pub fn fmt_arb(fam: &fe_kernel::ArbFamily) -> String {
 
 /// 任意の区間をもつ族による病的な解の存在の説明（検証核の検証 verify_arbitrary の内容）
 pub fn render_arb_exist(_k: &Kernel, fam: &fe_kernel::ArbFamily) -> String {
+    if let [fe_kernel::ArbPiece::SignedLayer(_)] = fam.pieces() {
+        return format!("【病的な解の存在：符号付き付値層】\n{}\n両辺の差を整理し、残る引数を内側から扱う。各変数の正負零と付値を独立に分け、非零変数は符号と絶対値の積で表す。零多項式では最後の切片、他では係数に現れる符号を全て許す。単項式の付値は指数と変数の付値の内積。最小値が一意ならその値、同点ならそれ以上の全層（零入力の∞も含む）を許す。可能な一次式が一致するときのみ置換する。各引数の各変数の次数は2以下で、付値比較は座標軸と絶対比1/2,1,2の境界とその間を調べれば十分。全場合で差が恒等的に零になる。\n実数の超越基底の各元に独立に−1,0,1の重みを与え、有理係数多項式の最小重みで付値を作る。最低次部分の積は非零なので商にも延び、付値延長定理で実数体へ延長できる（代数元の最小多項式で最小値が重なるため値は有理数）。異なる二行に対し一次式が異なる側の符号で各基底元の絶対値を評価すれば、交点は高々有理点なので二行の選択を復元できる。連続体濃度を超える解があり有限区分多項式では尽くせない。全解の決定ではない。\n",fmt_arb(fam));
+    }
     if let [fe_kernel::ArbPiece::FieldLift{c,residual,..}] = fam.pieces() {
         let rule=if *residual {
             "r=G(X), s=G(Y) とおく。引数は零または r^i s^j H(a(X),a(Y))。H は非零係数が同符号なので符号一定の非零代数的数。G は r,s を固定し H をその符号に写す。"

@@ -2061,3 +2061,25 @@ fn field_lift_checks_center_trend_and_domain() {
         assert!(nonadd.verify_arbitrary(vec![], vec![piece]).is_err());
     }
 }
+
+#[test]
+fn signed_layer_signs_boundaries_and_rejects() {
+    use fe_kernel::ArbPiece::{SignedLayer, Free};
+    let witness=SignedLayer([[2,-2,1],[-2,2,1],[2,-2,1]]);
+    // |x| and |-x| agree, but the same equality does not hold for odd rows.
+    let even=Kernel::new(f(x()),f(x().neg())).unwrap();
+    assert!(even.verify_arbitrary(vec![],vec![witness.clone()]).is_ok());
+    assert!(even.verify_arbitrary(vec![],vec![SignedLayer([[2,2,1],[-2,2,1],[2,-2,1]])]).is_err());
+    assert!(even.verify_arbitrary(vec![],vec![SignedLayer([[2,-2,1];3])]).is_err());
+    assert!(even.verify_arbitrary(vec![q(0)],vec![witness.clone(),Free,Free]).is_err());
+    let k=Kernel::new(f(x().scale(&q(-3))),f(x()).scale(&q(3)).sub(&c(2))).unwrap();
+    assert!(k.verify_arbitrary(vec![],vec![witness.clone()]).is_ok());
+    let wrong=Kernel::new(f(x().scale(&q(-3))),f(x()).scale(&q(3))).unwrap();
+    assert!(wrong.verify_arbitrary(vec![],vec![witness.clone()]).is_err());
+    // v(x)=v(y)=0 does not imply v(x+y)=0; cancellation can cross a layer.
+    let sum=x().add(&y());
+    let add=Kernel::new(f(sum),f(x()).add(&f(y()))).unwrap();
+    assert!(add.verify_arbitrary(vec![],vec![SignedLayer([[1,1,0],[1,1,0],[0,0,0]])]).is_err());
+    let boundary=Kernel::new(f(x().pow(3)),f(x().pow(3).neg())).unwrap();
+    assert!(boundary.verify_arbitrary(vec![],vec![witness]).is_err());
+}

@@ -176,6 +176,7 @@ fn tactic_arbitrary_family() {
             ArbPiece::Choice(_, _) => "Choice",
             ArbPiece::LogMap { .. } => "LogMap",
             ArbPiece::LogCone(_) => "LogCone",
+            ArbPiece::SignedLayer(_) => "SignedLayer",
             ArbPiece::FieldLift{..} => "FieldLift",
             ArbPiece::Valuation(_) => "Valuation",
             ArbPiece::FieldMap { .. } => "FieldMap",
@@ -1289,5 +1290,17 @@ fn canceled_arguments_in_field_and_cone_reports() {
         assert!(report.contains("共通項を消去する"));
         assert!(report.contains("この差に残った f の引数だけ"));
         assert!(report.contains("消えた項には条件を課さない"));
+    }
+}
+
+#[test]
+fn signed_layer_external_even_magnitudes() {
+    for (x,y,b,a,k) in [("x","y",1,2,3),("y","x",-1,3,-5),("x","y",-1,5,7)] {
+        let eq=format!("(f({x})-f(-{x}))^2+((f({y})-({b}))^2-{}*{y}^2)^2+(f(({k})*{x})-({b})-{}*(f({x})-({b})))^2=0",a*a,i32::abs(k));
+        let (l,r,out)=run(&eq,1);
+        let fam=out.arb_found.as_ref().expect(&eq);
+        assert!(matches!(fam.pieces(),[fe_kernel::ArbPiece::SignedLayer(_)]),"{eq}");
+        assert!(Kernel::new(l,r).unwrap().verify_arbitrary(vec![],fam.pieces().to_vec()).is_ok());
+        assert!(fe_solver::solve::report(&out).contains("符号付き付値層"));
     }
 }
