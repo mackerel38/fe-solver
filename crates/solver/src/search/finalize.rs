@@ -192,7 +192,8 @@ impl Searcher {
                     continue;
                 }
                 let cf = self.e.k.lincomb(st.b, 0, items)?;
-                debug_assert!(self.e.poly0(cf).monic() == cp.monic() || self.e.clause(cf).is_false());
+                // Contradictions have no first literal. Keep the coefficient check unchanged.
+                debug_assert!(self.e.clause(cf).is_false() || self.e.poly0(cf).monic() == cp.monic());
                 newfacts.push(cf);
             }
             let mut progress = false;

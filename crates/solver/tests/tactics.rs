@@ -307,7 +307,7 @@ fn tactic_sign_reasoning_sos() {
     check_families(eq, &l, &r, &out);
 }
 
-/// 既知の型 AffineFF: f(c·f(x)f(y) + g(x)) = d·y·f(x) + h(x) なら f は 1 次（f は全単射になり、逆関数で変数を取り替えると
+/// 既知の型 AffineFF: f(c·f(x)f(y) + g(x)) = d·y·f(x) + h(x) なら f はアフィン（零関数でなければ f は全単射になり、逆関数で変数を取り替えると
 /// AffineXY の型に帰着する）。問題集にない係数の方程式
 #[test]
 fn tactic_affine_ff_type() {
@@ -735,5 +735,252 @@ fn tactic_algebraic_and_bounded() {
             let f=out.arb_found.unwrap();
             fresh.verify_arbitrary(f.breaks().to_vec(),f.pieces().to_vec()).unwrap();
         }
+    }
+}
+
+#[test]
+fn tactic_signed_ray() {
+    for (eq,m) in [
+        ("f(3*x^2+2*f(5*x*y))=6*x^2+10*f(x)*f(y)",2),
+        ("f(2*y^2+5*f(x)*f(y))=6*y^2+9*f(5*x*y)",3),
+        ("f(2*f(y)^2+3*f(8*x*y))=16*y^2+24*f(x)*f(y)",2),
+    ] {
+        let (l,r,out)=run(eq,2);
+        assert_eq!(out.status,"complete","{eq}");
+        assert!(out.stats.iter().any(|(k,n)|k=="signed_ray" && *n>0));
+        check_families(eq,&l,&r,&out);
+        let g=Poly::var(0).mul(&Poly::int(m));
+        assert_eq!(out.families.len(),1);
+        assert_eq!(out.families[0].template(),&g);
+        assert_eq!(out.pw_families.len(),1);
+        let pw=&out.pw_families[0];
+        assert_eq!(pw.pieces(),&[g.neg(),Poly::zero(),g]);
+        Kernel::new(l,r).unwrap().verify_piecewise(pw.breaks().to_vec(),pw.pieces().to_vec()).unwrap();
+    }
+}
+
+#[test]
+fn tactic_affine_transport() {
+    for (eq,n) in [
+        ("f(3*x+2*f(x*y))=3*f(x)+4*x*f(y)",2),
+        ("f(y^2+3*f(y^2*x))=2*f(y)+5*y*f(x)",1),
+    ] {
+        let (l,r,out)=run(eq,2);
+        assert_eq!(out.status,"complete","{eq}");
+        assert!(out.stats.iter().any(|(k,t)|k=="affine_transport" && *t>0));
+        assert_eq!(out.families.len(),n);
+        check_families(eq,&l,&r,&out);
+    }
+}
+
+#[test]
+fn tactic_mixed_shift() {
+    for eq in ["f(3*y+2*x*f(x))=f(3*y)-4*x*f(x)",
+               "f(5*y*f(y)+3*x*y^2)=10*y*f(y)+f(3*x*y^2)",
+               "f(x^2+2*y-7*x*f(x))=f(x^2+2*y)+3*x*f(x)"] {
+        let (l,r,out)=run(eq,4);
+        assert_eq!(out.status,"complete","{eq}");
+        assert!(out.stats.iter().any(|(k,n)|k=="mixed_shift"&&*n>0));
+        assert_eq!(out.families.len(),1);
+        assert_eq!(out.pw_families.len(),1);
+        let pw=&out.pw_families[0];
+        assert!(pw.free_origin());
+        check_families(eq,&l,&r,&out);
+        let fresh=Kernel::new(l,r).unwrap();
+        fresh.verify_piecewise(pw.breaks().to_vec(),pw.pieces().to_vec()).unwrap();
+        for n in [-9,-1,0,1,7] {
+            fresh.verify_piecewise(pw.breaks().to_vec(),vec![Poly::zero(),Poly::int(n),Poly::zero()]).unwrap();
+        }
+    }
+}
+
+#[test]
+fn tactic_polar_and_ray() {
+    for (name,eq) in [
+        ("polar_shift","f(7*f(x)^2+3*x*y)=56*x^2+f(3*x*y)"),
+        ("polar_shift","f(2*x*y^2-5*f(y)^2)=f(2*x*y^2)+5*y^2"),
+        ("ray_composition","f(12*x*f(x)+2*f(6*y^4))=3*x^2+3*y^4"),
+        ("ray_composition","f(9*y*f(y)+3*f(12*x^2))=y^2+4*x^2"),
+        ("ray_composition","f(3*f(x)^2+2*x*f(y))=24*x^2+f(4*x*y)"),
+        ("ray_composition","f(8*f(y)^2+6*y*f(x))=y^2+f(3*x*y)"),
+        ("square_support","f(3*x^2+5*f(y)^2)=3*x*f(x)+20*y*f(y)"),
+        ("square_support","f(2*y^2+7*f(x)^2)=2*y*f(y)+7*x*f(x)")
+    ] {
+        let (l,r,out)=run(eq,4);
+        assert_eq!(out.status,"complete","{eq}");
+        assert!(out.stats.iter().any(|(k,n)|k==name&&*n>0),"{eq}");
+        assert!(!out.families.is_empty(),"{eq}");
+        check_families(eq,&l,&r,&out);
+    }
+}
+
+#[test]
+fn tactic_graph_transpose() {
+    for eq in ["f((2*x+f(x))*f(y))=2*(2*y+f(y))*f(x)",
+        "f((3*y-f(y))*(2*x+f(x)))=-3*((3*x-f(x))*(2*y+f(y)))",
+        "f((x+f(x))*(3*y+2*f(y))+7*y)=(y+f(y))*(3*x+2*f(x))+7*x"] {
+        let (l,r,out)=run(eq,4);
+        assert_eq!(out.status,"complete","{eq}");
+        assert!(out.stats.iter().any(|(k,n)|k=="graph_transpose"&&*n>0),"{eq}");
+        check_families(eq,&l,&r,&out);
+    }
+}
+
+// Affinity alone need not finish the remaining polynomial system.
+// Check the derived fact independently even for an inhomogeneous case.
+#[test]
+fn tactic_transpose_inhomogeneous_derives_affinity() {
+    let eq="f((3*y-f(y))*(2*x+f(x))+x+1)=-3*((3*x-f(x))*(2*y+f(y))+y+1)";
+    let (l,r,out)=run(eq,4);
+    assert!(out.stats.iter().any(|(k,n)|k=="graph_transpose"&&*n>0));
+    check_families(eq,&l,&r,&out);
+    let mut k=Kernel::new(l,r).unwrap();
+    let h=k.graph_transpose(fe_kernel::ROOT,k.axiom()).unwrap();
+    let x=Poly::var(0);
+    let z=Poly::f(Poly::zero());
+    let v=Poly::f(x.clone()).sub(&Poly::f(Poly::one()).sub(&z).mul(&x)).sub(&z);
+    assert_eq!(k.clause(h).lits()[0].poly().monic(),v.monic());
+}
+
+#[test]
+fn tactic_support_action() {
+    for eq in [
+        "f(3*f(x)*(x+y))=6*x*f(x)+3*f(x)*f(y)",
+        "f(2*f(y)*(y+x))=2*f(3*y^2)+2*f(x)*f(y)",
+        "f(7*f(y)*(y+x))=3*y*f(y)+7*f(x)*f(y)",
+        "f(4*f(x)*(x+y))=f(5*x^2)+4*f(x)*f(y)"
+    ] {
+        let (l,r,out)=run(eq,4);
+        assert_eq!(out.status,"complete","{eq}");
+        assert!(out.stats.iter().any(|(k,n)|k=="support_action"&&*n>0),"{eq}");
+        assert!(!out.families.is_empty(),"{eq}");
+        check_families(eq,&l,&r,&out);
+    }
+}
+
+#[test]
+fn tactic_reciprocal_scale() {
+    for eq in ["f(3*x*f(y))=5*(y*f(2*x)+f(2*x*y))",
+               "f(7*y*f(x))=3*(x*f(-4*y)+f(-4*x*y))"] {
+        let (l,r,out)=run(eq,4);
+        assert_eq!(out.status,"complete","{eq}");
+        assert!(out.stats.iter().any(|(k,n)|k=="reciprocal_scale"&&*n>0),"{eq}");
+        assert_eq!(out.families.len(),2);
+        check_families(eq,&l,&r,&out);
+    }
+}
+
+#[test]
+fn tactic_range_forms_outside_corpus(){
+    for (name,eq) in [
+        ("upper_ray","f(3*f(x)^4+f(y^3+x)/2)=96*x^4+f(y^3+x)"),
+        ("upper_ray","f(2*f(y)^2-f(3*y*x))=-2*y^2+f(3*y*x)"),
+        ("multiplier_group","f(y+3*y*f(x))=f(y)-7*y*f(x)"),
+        ("multiplier_group","f((x^3+2)*(1-2*f(y+1)))=f(x^3+2)+3*(x^3+2)*f(y+1)"),
+        ("image_retraction","f(2*(f(y)+y*f(x)))=f(y)+f(x*y)"),
+        ("image_retraction","f(-3*(f(x+1)+(x+1)*f(y^3)))=f(x+1)+f((x+1)*y^3)")
+    ] {
+        let (l,r,out)=run(eq,2);
+        assert_eq!(out.status,"complete","{eq}");
+        assert!(out.stats.iter().any(|(k,n)|k==name&&*n==1));
+        let mut fresh=Kernel::new(l.clone(),r.clone()).unwrap();
+        assert_eq!(fresh.classify_range().unwrap(),name);
+        assert_eq!(fresh.range_form(),out.kernel.range_form());
+        assert!(fe_solver::solve::report(&out).contains("【検算】"));
+        check_families(eq,&l,&r,&out);
+    }
+}
+
+#[test]
+fn tactic_product_classes_outside_corpus() {
+    for (name,eq,n) in [
+        ("product_character","f(f(y+2)*f(x^3)-6*f((y+2)*x^3))=6*(y+2)*x^3-11*f((y+2)*x^3)",3),
+        ("product_character","f(5*f(x)*f(y))=20*x*y+10*f(x*y)",1),
+        ("product_orbit","f(2*y^3*f(y)+3*y^2*f(y)*f(x-2))=f(4*y^4)+f(-6*y^3*(x-2))",1),
+        ("product_orbit","f(2*x^5*f(x)+3*x^2*f(x)*f(y))=f(4*x^6)+f(12*x^3*y)",2)
+    ] {
+        let (l,r,out)=run(eq,2);
+        assert_eq!(out.status,"complete","{eq}");
+        let mut fresh=Kernel::new(l.clone(),r.clone()).unwrap();
+        assert_eq!(fresh.classify_range().unwrap(),name);
+        assert_eq!(fresh.range_form(),out.kernel.range_form());
+        assert_eq!(fresh.conclude().families.len(),n);
+        assert!(fe_solver::solve::report(&out).contains("【検算】"));
+        check_families(eq,&l,&r,&out);
+    }
+}
+
+#[test]
+fn tactic_slice_pair_outside_corpus() {
+    for (eq,n) in [
+        ("f((6*y+3*f(y))*f(x))=12*x*f(y)+12*f(x*y)",3),
+        ("f((6*x+3*f(x))*f(y))=12*y*f(x)-15*f(x*y)",2),
+        ("f((6*x+3*f(x))*f(y))=12*y*f(x)-12*f(-x*y)+(x+1)*(y+1)*(x*f(y)-y*f(x))",3),
+    ] {
+        let (l,r,out)=run(eq,2);
+        assert_eq!(out.status,"complete","{eq}");
+        assert_eq!(out.kernel.range_form().unwrap().name(),"slice_pair");
+        assert_eq!(out.kernel.conclude().families.len(),n);
+        assert!(fe_solver::solve::report(&out).contains("【検算】"));
+        check_families(eq,&l,&r,&out);
+    }
+}
+
+#[test]
+fn tactic_square_shift_outside_corpus() {
+    for eq in [
+        "f(y-3*f(2*x^2))=f(y)+7*x*f(x)",
+        "f(x^3+1+3*f(-2*(y^3-y+1)^2))=f(x^3+1)+5*(y^3-y+1)*f(y^3-y+1)",
+        "2*f(y+5*f(3*x^2))+6*x*f(x)=2*f(y)",
+    ] {
+        let (l,r,out)=run(eq,2);
+        assert_eq!(out.status,"complete","{eq}");
+        assert_eq!(out.kernel.range_form().unwrap().name(),"square_shift");
+        assert_eq!(out.kernel.conclude().families.len(),2);
+        assert!(fe_solver::solve::report(&out).contains("微分則"));
+        check_families(eq,&l,&r,&out);
+    }
+}
+
+// Exercise the renderer directly: proof search can also derive affinity via other rules.
+#[test]
+fn support_action_separates_constant_image_before_using_diameter() {
+    for eq in [
+        "f(f(x)*(x+y))=3*f(x^2)+f(x)*f(y)",
+        "f(3*f(y)*(x+y))=5*f(2*y^2)+2*f(x)*f(y)",
+    ] {
+        let (l, r) = parse_general(eq).unwrap();
+        let mut k = Kernel::new(l, r).unwrap();
+        let h = k.support_action(fe_kernel::ROOT, k.axiom()).unwrap();
+        let s = fe_render::render_facts(&k, &[h]);
+        let constant = s.find("定数関数なら既にアフィン").unwrap();
+        let diameter = s.find("Δ=max I−min I>0").unwrap();
+        assert!(constant < diameter && diameter < s.find("Δ=|D|Δ").unwrap());
+        assert!(!s.contains("有限像の置換ゆえ倍率は"));
+    }
+}
+
+#[test]
+fn affine_ff_exempts_zero_before_bijection() {
+    let (l, r) = parse_general("f(2*f(x)*f(y)+x^2)=3*y*f(x)").unwrap();
+    let mut k = Kernel::new(l, r).unwrap();
+    let h = k.affine_ff(fe_kernel::ROOT, k.axiom()).unwrap();
+    let s = fe_render::render_facts(&k, &[h]);
+    assert!(s.find("零関数なら既にアフィン").unwrap() < s.find("f は全単射").unwrap());
+}
+
+#[test]
+fn tactic_even_shift() {
+    for eq in [
+        "f(y-3*f(x)^4)=f(y)+24*f(-2*x^4)",
+        "f(x^3+2+5*f(y^3-y+2)^2)=f(x^3+2)+5/8*f(2*(y^3-y+2)^2)",
+        "2*f(y+5*f(x)^6)+10*f(-64*x^6)=2*f(y)",
+    ] {
+        let (l,r,out)=run(eq,2);
+        assert_eq!(out.status,"complete","{eq}");
+        assert_eq!(out.kernel.range_form().unwrap().name(),"even_shift");
+        assert_eq!(out.kernel.conclude().families.len(),3);
+        assert!(fe_solver::solve::report(&out).contains("稠密"));
+        check_families(eq,&l,&r,&out);
     }
 }

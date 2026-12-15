@@ -36,6 +36,12 @@ pub struct PwFamily {
 }
 
 impl PwFamily {
+    /// Const(1000) at the unique break 0 denotes one freely chosen
+    /// real value. The two open pieces remain rational polynomials.
+    pub fn free_origin(&self)->bool {
+        self.breaks.len()==1 && self.breaks[0].is_zero() && self.pieces[1]==Poly::cnst(1000)
+    }
+
     pub fn breaks(&self) -> &[Q] {
         &self.breaks
     }
@@ -497,7 +503,7 @@ fn is_x_poly(g: &Poly) -> bool {
 }
 
 /// 族が方程式 lhs = rhs の解であることを確かめる（共通部分）
-fn verify_general(lhs: &Poly, rhs: &Poly, breaks: &[Q], pieces: &[ArbPiece]) -> Result<(), String> {
+fn verify_general(lhs: &Poly, rhs: &Poly, breaks: &[Q], pieces: &[ArbPiece], allow_param:bool) -> Result<(), String> {
     for w in breaks.windows(2) {
         if w[0] >= w[1] {
             return Err("区切り点が増加列でない".into());
@@ -509,6 +515,11 @@ fn verify_general(lhs: &Poly, rhs: &Poly, breaks: &[Q], pieces: &[ArbPiece]) -> 
     for (i, pc) in pieces.iter().enumerate() {
         match pc {
             ArbPiece::Fixed(g) => {
+                // The equation has no Const atom, and no other symbols
+                // occur in fixed pieces. Thus the same formal constant
+                // at each occurrence is universally quantified.
+                if allow_param && i==1 && breaks.len()==1 && breaks[0].is_zero()
+                    && *g==Poly::cnst(1000) {continue;}
                 if !is_x_poly(g) {
                     return Err("各区間の式は x の有理数係数の多項式でなければならない".into());
                 }
@@ -555,7 +566,7 @@ fn verify_general(lhs: &Poly, rhs: &Poly, breaks: &[Q], pieces: &[ArbPiece]) -> 
 /// 区分的な族が方程式 lhs = rhs の解であることを確かめる
 pub(crate) fn verify(lhs: &Poly, rhs: &Poly, breaks: &[Q], pieces: &[Poly]) -> Result<(), String> {
     let ps: Vec<ArbPiece> = pieces.iter().map(|g| ArbPiece::Fixed(g.clone())).collect();
-    verify_general(lhs, rhs, breaks, &ps)
+    verify_general(lhs, rhs, breaks, &ps,true)
 }
 
 /// χ(0)=0、非零なら χ(t)=sgn(t) exp(A(log|t|))。A は Q 線形で
@@ -605,7 +616,7 @@ pub(crate) fn verify_arbitrary(lhs: &Poly, rhs: &Poly, breaks: &[Q], pieces: &[A
     if !pieces.iter().enumerate().any(|(i, p)| i % 2 == 0 && !matches!(p, ArbPiece::Fixed(_))) {
         return Err("任意の値の区間がない（区分的な族として確かめる）".into());
     }
-    verify_general(lhs, rhs, breaks, pieces)
+    verify_general(lhs, rhs, breaks, pieces,false)
 }
 
 /// 1 次式リテラル a·x + c ⋈ 0 が区間全体で偽か

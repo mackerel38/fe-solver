@@ -276,6 +276,10 @@ fn premises(r: &Rule) -> Vec<Fact> {
         }
         Rule::Merge { facts, .. } => facts.iter().flatten().copied().collect(),
         Rule::CauchyBounded { additive, bound } => vec![*additive, *bound],
+        Rule::MixedShift{premise,witness} => vec![*premise,witness[0],witness[1]],
+        Rule::GraphTranspose{premise}|Rule::SquareSupport{premise}|Rule::PolarShift{premise}|Rule::ReciprocalScale{premise}|Rule::SupportAction{premise,..}|Rule::RayComposition{premise,..} => vec![*premise],
+        Rule::SignedRay{premise,sign} => vec![*premise,*sign],
+        Rule::AffineTransport{premise} => vec![*premise],
         Rule::AffineXY { premise } | Rule::AffineFF { premise }
             | Rule::AffineSquareShift { premise } | Rule::AffineGraph { premise }
             | Rule::AffineDilation { premise } | Rule::AffinePunctured { premise } | Rule::LinearTail { premise } | Rule::AffineCofinite { premise }
@@ -479,12 +483,42 @@ impl<'a> Ctx<'a> {
                 self.lbl(*additive),
                 self.lbl(*bound)
             ),
+            Rule::MixedShift{premise,witness} => format!(
+                "{} を f(P+Axf(x))=f(P)+Cxf(x) と書く。x≠0 で P は全実数を走る。傾き r=C/A の移動群 H は全ての Axf(x) を含み、{} と {} により非零。h∈H について x±h で差を取ると倍率環 M={{s:sH⊆H}} に 2A(f(x)+rx)、従って 4Ch が入る。2Cx と 2Af(x) の和と積は M に入り、全実数が M 上整かつ次数2以下。逆元の整方程式から M は体。真部分体なら平方完成で u>0, u∉M, u²∈M を得るが M(√u)=M(u) の共役で平方が負になる。よって M=H=ℝ なので",
+                self.lbl(*premise),self.lbl(witness[0]),self.lbl(witness[1])),
+            Rule::GraphTranspose{premise} => format!(
+                "{} を g(W(x,y))=W(y,x), g=f/c, U(x)=x+g(x), W(x,y)=U(x)(ay+bf(y)+d)+py+qf(y)+r と書く。w=W(x,y) なら g(g(w))=w で U(w)=U(g(w))。従って W(w,t)=W(g(w),t) に g を作用させ (w−g(w))((a−bc)U(t)+p−qc)=0。a≠bc より U が定数か W が対称。後者も対称式の y=1 と 0 の差で f(x) の係数 a/c−b は非零なので",
+                self.lbl(*premise)),
+            Rule::SquareSupport{premise} => format!(
+                "{} で z=f(0) とすると f(bz²)=0。y=bz² で f(ax²)=cxf(x)、従って奇関数。r=√(b/a) とすれば f(y)≠0 で cr f(rf(y))=dy、よって非零値について単射。零関数でなければ h=bf(y)², f(h)≠0 を選べ、t≥0 で f(t+h)=f(t)+f(h) なので零点は原点だけ。従って全射となり、全ての h≥0 で成り立つ加法性と奇性を得る。非零関数の場合は f(1)≠0 なので加法性と x=1 から a=c、x+1 で極化して線形。零関数なら自明なので",
+                self.lbl(*premise)),
+            Rule::SupportAction{premise,square:false} => format!(
+                "{} を f(af(x)(x+y))=cxf(x)+df(x)f(y) と書く。z=f(0)≠0 と仮定すれば y=−x で z=cxf(x)+df(x)f(−x)、零点はなく ±x 比較で x≠0 なら f(−x)=−f(x)。すると y=0 で ±x の左辺が同じで右辺が異なる。ゆえに z=0。y=−x より f(x)≠0 なら f(−x)=−cx/d、再適用で f(x)=cx/d。零関数なら結論は自明。そうでなければ f(x)≠0 の x を固定すると、y=0 で a=d。任意の零点 y でも右辺は同じ非零値となり、非零値の原像は唯一なので y=0。よって",self.lbl(*premise)),
+            Rule::SupportAction{premise,square:true} => format!(
+                "{} を f(af(x)(x+y))=c f(bx²)+df(x)f(y)（a,b,c,d>0, 2a≠d）と書く。z=f(0), W=c f(bx²)=z−df(x)f(−x) と置く。定数関数なら既にアフィンである（定数値 q は q=cq+dq² を満たす）。以下は非定数とし、像 I は二点以上を含む。台 S={{x:f(x)≠0}} の各 x に対し X=af(x), D=df(x) と置く。横成分が全単射なので (t,u)↦(X(x+t),W(x)+Du) はグラフの自己同型であり、縦作用は I を I に全単射で写す。縦作用が非可換なら交換子で移動 (h,k), k≠0 を得る。横移動群 L は共役で X 倍に閉じる。f(x+nh)=f(x)+nk より像は無限なので T=af(t)≠0,1 を固定し、横交換差 (1−T)Xx−(1−X)Tt を x+nh で取る。例外は高々一つ、二次式の整数差分で全 n に延長できる。n=1 と 0 の差から x=0 時の差を引き、(1−T)(X−az)h を除くと (1−T)akx∈L、従って f−z は加法的。y=x,0 の比較で W=d(f(x)−z)²+z−dz²、半直線で下に有界な加法関数は線形。次に縦作用が可換とする。W≡0 なら z=0、S は負側にあり、x∈S なら y=x で 2Xx∈S より f(x)>0、横作用で S を保つため上限 U は固定され X=U/(U+x)。S が単集合なら X=1/2, df(x)=1 で 2a=d に反する。従って S には二点以上あり、1/f(y)=a(U+y)/U の傾きを 1/f(X(x+y))=1/(Df(y)) で比べ XD=1。すると X は正の定数となり X=U/(U+x) に反する。それ以外では台上に W≠0 がある（台外 W=z、z≠0 なら W(0)≠0）。全倍率1なら有限像で非零の移動は不可能。従って共通不動点 p≠0 があり W=p(1−df(x))（台上）。±x が台に入れば f(x)=f(−x) で二次式の根、片方だけなら W=z で値は一定。従って I は有限で、非定数の仮定から直径 Δ=max I−min I>0。I=W(x)+DI より Δ=|D|Δ、従って台上で D=±1。W≠0 の台上の点は倍率 −1。z≠0 なら dz=−1, W(0)=−2/d、0 が像に入れば −2/d も像に入り矛盾。入らなければ全点で f(x)=f(−x)、W は −2/d で定数ゆえ f も定数となり矛盾。z=0 なら W≠0 の点で ±x∈S、D=−1、W=−1/d。縦作用は 1/d を −2/d に写すので 1/d は像に入れず I={{0,−1/d}}。従って台上で常に D=−1, W=−1/d で S は原点対称。±x の横作用を比べて 2Xx は周期、共役で 2x も周期。横作用は台と補集合を交換するので、固定した x∈S に対し補集合の任意の点は X(x+y)（y∈S）と書け、2(x+y) が周期なので共役で 2X(x+y) も周期。全実数が周期となり非定数に反する。従って",self.lbl(*premise)),
+            Rule::ReciprocalScale{premise} => format!(
+                "{} を x の尺度を変えて f(Axf(y))=d(yf(x)+f(xy)), Ad≠0 と書く。x=0 より f(0)=0、零関数なら結論は自明。以下は非零関数とし y=1 より s=f(1)≠0。x=1 より単射。(xy,1/y) と比較し y≠0 で f(t f(y)/(y f(1/y)))=y f(t)。t=1 より比は全非零実数を走る（任意の u≠0 に y=f(u)/s を使い単射性）。従って M=f/s は乗法的。x=1 の式と M(As)=2d より M(M(y))=(y+M(y))/2。y の平方でも比較すれば (y−M(y))²=0 なので",self.lbl(*premise)),
+            Rule::PolarShift{premise} => format!(
+                "{} よりグラフの移動群は x≠0 で (af(x)²,cx²) を含み、縦成分は全実数。移動 (h,k) に対し x±nh で引き、十分大きい連続整数 n の差を取ると (4af(x)k,4cxh) も移動。従って横成分も全実数で F=f−f(0) は加法的かつ全射。aF(f(x)²)=cx² の正負比較で f(0)=0、極化で F(F(x)F(y))=(c/a)xy。単射性と y=1 の式から F/F(1) は実数体準同型で、順序を保ち有理数を固定するので",
+                self.lbl(*premise)),
+            Rule::RayComposition{premise,transport:false} => format!(
+                "{} を g(Axg(x)+g(t))=Cx²+t (t≥0, g=bf) と書く。x=0 で g(g(t))=t、x=g(0),t=0 で g(0)=0。t=0 で x=s と g(s) を比べて g(s)²=s² (s≥0)。正の不動点が上に非有界なら C=A で、大きな不動点 x に対して g(t)=-t<0 は絶対値に矛盾。それ以外なら両端で g(t)=-t。いずれも t を大きくして",
+                self.lbl(*premise)),
+            Rule::RayComposition{premise,transport:true} => format!(
+                "{} で z=f(0) とすると f(az²)=z。y=az²,0 を比べると z≠0 なら f は定数となり cx² に矛盾。ゆえに z=0。f(af(x)²)=cx² より非負域の像は非負域を含み、従って af(x)² は非負域全体を走るので非負域の像はちょうど非負域。x=1/k で正の遠方は一次式となり、平方の式で切片0、傾き m=k/b, c=am³。正の x に対し y を大きくして f(x)=mx、従って全域で |f(x)|=m|x|。負の x で y=-am²x/b とすれば負側も同じ直線となり",
+                self.lbl(*premise)),
+            Rule::SignedRay{premise,sign} => format!(
+                "{} の積と平方を比較する。原点が零でなければ定数となるか、片側で定数となり平方項と矛盾。片方の変数を零にすると非負域の傾きが定まる。像の平方が引数のときは、上方半直線の全単射から単調性を得て、二回合成が四乗の定数倍になる写像の正の不動点で同じ結論を得る。負数の対で積を比較すると負側では同じ傾きかその逆符号に限り、{} より",
+                self.lbl(*premise),self.lbl(*sign)),
+            Rule::AffineTransport{premise} => format!(
+                "{} で定数の場合を除く。像をその中に写すアフィン変換 t↦c f(x)+dxt が各非零倍率について存在する。倍率−1で平行移動を反転でき、逆倍率と合成して各変換の逆も得る。非零移動があれば共役で全移動を得る。なければ共通不動点を持ち、非定数解では原点を除きアフィンになるが、代入して定数項を比較すると引数の非定数多項式が定数となり矛盾。全射なら一方を1にしてアフィンとなるので",
+                self.lbl(*premise)),
             Rule::AffineXY { premise } => format!(
-                "{} は f(xy + g(x)) = x f(y) + h(x) の型（g, h は x だけの式）であり、この型の解は 1 次関数に限るので",
+                "{} は必要なら変数を交換して x≠0 で f(axy+g(x))=ax f(y)+h(x) の型（a≠0）。ax を新たな変数とする同倍率の補題から定数を含むアフィン関数に限るので",
                 self.lbl(*premise)
             ),
             Rule::AffineDilation { premise } => format!(
-                "{} に像倍率の補題を使う。x f(y) 型では像に含まれる半直線をずらした共通部分からアフィン性を得る。y f(x) 型ではグラフの自己同型の交換子が平行移動となる。共通不動点は平方項と両立せず、非零移動を共役または差分で全入力に拡張する。加法性を得た後、倍率の乗法性または平方の符号によりアフィン関数となるので",
+                "{} に像倍率の補題を使う。定数なら既にアフィン。以下は非定数とする。x f(y) 型では像に含まれる半直線をずらした共通部分からアフィン性を得る。y f(x) 型では f(x)≠0 の点に限ってグラフの自己同型の交換子が平行移動となる。共通不動点は平方項と両立せず、非零移動を共役または差分で全入力に拡張する。加法性を得た後、倍率の乗法性または平方の符号によりアフィン関数となるので",
                 self.lbl(*premise)
             ),
             Rule::LinearTail { premise } => format!(
@@ -496,31 +530,31 @@ impl<'a> Ctx<'a> {
                 self.lbl(*premise)
             ),
             Rule::AffinePunctured { premise } => format!(
-                "{} で x≠0 なら t=xy は任意の実数。両辺に f(t) をもつ型では像の半直線の重なりから切片が一致し、他の型ではグラフ点の二次式の差が平行移動になる。原点の欠落は整数回移動した点から一次差分で補い、極化行列の交換子と跡で全倍率を得る。どちらもアフィン関数に限るので",
+                "{} で x≠0 なら t=xy は任意の実数。既にアフィンなら結論は自明なので以下ではそうでないと仮定する。両辺に f(t) をもつ型では像の半直線の重なりから切片が一致し、他の型ではグラフ点の二次式の差が平行移動になる。その二次式が x≠0 で一定なら f(x)² と xf(x) がともに一定で原点以外は零、原式の x=0 で原点も零となる。従って非零移動があり、原点の欠落は整数回移動した点から一次差分で補い、極化行列の交換子と跡で全倍率を得る。どちらもアフィン関数に限るので",
                 self.lbl(*premise)
             ),
             Rule::AffineImage { premise } => format!(
-                "{} では像 S が全倍率の変換 t↦W(x)+dxt で保たれる。倍率 −1 の変換で移動を反転でき、逆倍率を合成すれば各非零倍率の逆写像も S を保つ。非零移動があれば共役により全移動を得る。なければ交換子が自明で、倍率 −1 の変換の不動点 p が共通となる。x≠0 で W(x)=p(1−dx) だが、偶関数型では p=0 で非定数なら S=ℝ、共通因子型では x=1/d で左辺が定数となり矛盾。よって定数解を除き全射で、x=1 で像の値を自由に動かせるからアフィン関数となるので",
+                "{} で定数解は既にアフィンなので非定数とする。各 x で t↦W(x)+dxt は像 S を S の中に写す。倍率 −1 の変換で移動を反転でき、逆倍率を合成すれば各非零倍率の逆写像も S を保つ。非零移動があれば共役により全移動を得る。なければ交換子が自明で、倍率 −1 の変換の不動点 p が共通となる。x≠0 で W(x)=p(1−dx) だが、偶関数型では p=0 で全非零倍率により S は全非零実数を含み、W(0)=0 から S=ℝ。共通因子型では W(1/d)=0 から f(1/d)=0、x=1/d で左辺が定数なのに右辺は非定数で矛盾。よって定数解を除き全射で、x=1 で像の値を自由に動かせるからアフィン関数となるので",
                 self.lbl(*premise)
             ),
             Rule::LinearScale { premise } => format!(
-                "{} で混合倍率 G(x)=ax+b f(x) を用いる。線形な退化例を除き、一方を固定して全射、同じ値を取る二点を比較して単射となる。f(G(x)t) が変数分離し G は全射だから F=f/f(1) は乗法的。G(x)/G(1) は恒等写像または F の逆写像で乗法的だが、x と F(x) の非自明な一次結合なので平方の保存から F(x)=x。よって線形となるので",
+                "{} で混合倍率 G(x)=ax+b f(x) を用いる。右辺は x(cy+d f(y)) または c f(x)y。右辺が恒等的に零、または G≡0 なら既に線形。それ以外は一方を固定して全射。前者で c=0 なら x=1 で f(G(1)t)=dt が全 t で成立し線形。残りは同じ値を取る二点を比較して単射となり、右辺の第一因子が零となる x と f(y)=0 の y を選び f(0)=0。f(G(x)t) が変数分離し G は全射だから F=f/f(1) は乗法的。G(x)/G(1) は恒等写像または F の逆写像で乗法的だが、x と F(x) の非自明な一次結合なので平方の保存から F(x)=x。よって線形となるので",
                 self.lbl(*premise)
             ),
             Rule::LinearRay { premise } => format!(
-                "{} に半直線と混合積の補題を使う。平方に平方が対応する型は半直線の切片を比較する。混合積に対応する型では、半直線上の移動の横成分は、二重の移動または積の差分から全実数となり、加法関数に帰着する。整数倍の比較と偏極または移動の傾きから線形となり、原点も元の式で決まるので",
+                "{} に半直線と混合積の補題を使う。定数解なら代入により零関数なので以下は非定数とする。平方に平方が対応する型は半直線の切片を比較する。混合積に対応する型では、半直線上の移動の横成分は、二重の移動または積の差分から全実数となり、加法関数に帰着する。整数倍の比較と偏極または移動の傾きから線形となり、原点も元の式で決まるので",
                 self.lbl(*premise)
             ),
             Rule::AffineOrbit { premise } => format!(
-                "{} は二次平行移動の補題の条件を満たす。半直線型では移動を全域に延ばすか、片側有界性から各移動の傾きが一致する。全域型ではグラフの平行移動群を二次形式の極化で保ち、可逆な交換子と跡から全実数倍の移動を得る。比例混合型では移動群の倍率環上で全実数が次数2以下の整元となるため、この環は実数体である。従っていずれもアフィン関数に限られるので",
+                "{} は二次平行移動の補題の条件を満たす。半直線型では移動を全域に延ばすか、片側有界性から各移動の傾きが一致する。全域型でグラフが原点を通る直線なら自明。そうでなければ独立な二点がある。二次形式の対がグラフ上で一定なら、零の対は純平方の条件から不可能であり、非零の対なら二形式の非自明な一次結合が消える。二形式は比例せず（比例すれば交換子が特異）、よって有限個の方向に限られ各方向で非零の定値を取る点は高々二つとなり矛盾。従って差から非零移動を得る。平行移動群を二次形式の極化で保ち、可逆な交換子と跡から全実数倍の移動を得る。比例混合型では移動群の倍率環上で全実数が次数2以下の整元となるため、この環は実数体である。従っていずれもアフィン関数に限られるので",
                 self.lbl(*premise)
             ),
             Rule::AffineProduct { premise } => format!(
-                "{} で片方を非零に固定し積 t=xy を独立に動かす。f(t) と y f(x) を対応させる型なら、零関数以外では f は全単射。x=1 と比べると入力の平行移動が出力のアフィン変換に対応し、不動点の有無によりその倍率 f(x)/(xf(1)) は 1。他の型では平方の差から f−f(0) の加法性を得て、±2x の式の和から ±x の式の和を引き、平方型の符号または偏極で線形となるので",
+                "{} で片方を非零に固定し積 t=xy を独立に動かす。f(t) と y f(x) を対応させる型なら、零関数以外では f は全単射。この非零関数の場合、x≠0 で x=1 と比べると入力の平行移動が出力のアフィン変換に対応し、不動点の有無によりその倍率 f(x)/(xf(1)) は 1。他の型では平方の差から f−f(0) の加法性を得て、±2x の式の和から ±x の式の和を引き、平方型の符号または偏極で線形となるので",
                 self.lbl(*premise)
             ),
             Rule::AffineGraph { premise } => format!(
-                "{} はグラフのアフィン対称性の型。定数解以外では、座標を交換する場合は基準の写像の逆を合成して交換を消す。両軸の倍率が等しい場合は同倍率の補題を使う。異なる場合は交換子とその共役から任意の入力の平行移動が得られるので F=f−f(0) は加法的。任意の非零倍率 r に対し F(rt)=s(r)F(t) となり、F/F(1) は実数体の自己準同型、従って恒等写像なので",
+                "{} はグラフのアフィン対称性の型。定数解以外では、座標を交換する場合は基準の写像の逆を合成して交換を消す。両軸の倍率が等しい場合は同倍率の補題を使う。異なる場合は交換子とその共役から任意の入力の平行移動が得られるので F=f−f(0) は加法的。任意の非零倍率 r に対し F(rt)=s(r)F(t) となり、F(1)=0 なら F≡0 で非定数に反する。従って F/F(1) は実数体の自己準同型、従って恒等写像なので",
                 self.lbl(*premise)
             ),
             Rule::AffineSquareShift { premise } => format!(
@@ -528,12 +562,12 @@ impl<'a> Ctx<'a> {
                 self.lbl(*premise)
             ),
             Rule::AdditiveSquare { add, sq } => format!(
-                "{} より 0 以上の数どうしで f は加法的、{} より f(x²) = x·f(x)。このとき f は奇関数で、すべての実数で加法的になり、f(x + 1) の場合と比べると f は 1 次関数に限るので",
+                "{} より 0 以上の数どうしで f は加法的、{} より f(x²) = x·f(x)。このとき f は奇関数で、すべての実数で加法的になり、平方の式を x+1 と x で比べると f(x)=xf(1)（零関数も含む）なので",
                 self.lbl(*add),
                 self.lbl(*sq)
             ),
             Rule::AffineFF { premise } => format!(
-                "{} は f(f(x)f(y) + g(x)) = y f(x) + h(x) の型（g, h は x だけの式）であり、この型の解は 1 次関数に限るので（f は全単射になり、逆関数で変数を取り替えると f(xy + g(x)) = x f(y) + h(x) の型に帰着する）",
+                "{} は必要なら変数を交換して f(c f(x)f(y)+g(x))=d y f(x)+h(x) の型（cd≠0）。零関数なら既にアフィン。そうでなければ f(a)≠0 を選ぶ。x=a で右辺は y の全単射で左辺は f(y) だけで決まるから f は全単射。v=c f(a)f(y)+g(a) は全実数を走り、t=f(x)/f(a)≠0 のとき f(tv+g(x)−tg(a))=t f(v)+h(x)−th(a)。任意の非零 t に対して x は一意に定まるから同倍率の補題によりアフィンとなるので",
                 self.lbl(*premise)
             ),
             Rule::ImportLemma { premise, lemma } => format!(
@@ -1024,6 +1058,9 @@ pub fn fmt_pw(fam: &fe_kernel::PwFamily) -> String {
     let n = Names::plain();
     let br = fam.breaks();
     let pcs = fam.pieces();
+    if fam.free_origin() {
+        return format!("f(x) = {}（x < 0）, 任意の実数 α（x = 0）, {}（x > 0）",fmt_poly(&pcs[0],&n),fmt_poly(&pcs[2],&n));
+    }
     let mut parts: Vec<String> = Vec::new();
     let qs = |q: &Q| fmt_q(q);
     for (k, b) in br.iter().enumerate() {
@@ -1114,7 +1151,8 @@ fn render_branch(ctx: &mut Ctx, b: BranchId, need: &BTreeSet<Fact>, depth: usize
         return;
     }
     if let Some((fs, fam)) = r.pw_solution() {
-        let ls: Vec<String> = fs.iter().map(|f| ctx.lbl(*f)).collect();
+        let mut ls: Vec<String> = fs.iter().map(|f| ctx.lbl(*f)).collect();
+        ls.dedup();
         let _ = writeln!(ctx.out, "{}{} より、この場合は {} である。", indent, ls.join(", "), fmt_pw(fam));
         return;
     }
@@ -1178,6 +1216,7 @@ fn render_branch(ctx: &mut Ctx, b: BranchId, need: &BTreeSet<Fact>, depth: usize
 
 /// 完全な証明文（または部分結果の報告）を生成する
 pub fn render(k: &Kernel, concl: &Conclusion) -> String {
+    if let Some(form)=k.range_form(){return render_range(k,form);}
     let mut roots = Vec::new();
     proof_roots(k, ROOT, &mut roots);
     let need = needed_facts(k, &roots);
@@ -1263,4 +1302,65 @@ pub fn render_facts(k: &Kernel, facts: &[Fact]) -> String {
         }
     }
     ctx.out
+}
+
+/// The theorem proves BOTH directions for a correlated family of cuts or a
+/// free value at one point. It is not a list of independent interval choices.
+pub fn fmt_range(form:&fe_kernel::RangeForm)->Vec<String>{
+    use fe_kernel::RangeForm::*;
+    match form {
+        EvenShift{roots,..}|SquareShift{roots,..}|SlicePair{roots,..}|Character{roots,..}=>roots.iter().map(|t|format!("f(t) = ({t})·t")).collect(),
+        Orbit{a,b,c,d,..}=>if b*c*c==a*a*d {vec!["f(t) = 0".into(),format!("f(t) = ({})·t",c/a)]}else{vec!["f(t) = 0".into()]},
+        UpperRay {scale,..}=>vec![format!("f(t) = ({scale})·t (t∈I), −({scale})·t (t∉I)。I は R, [c,∞) (c≤0), (c,∞) (c<0) のいずれか")],
+        Multiplier {a,b}=>vec!["f(t) = 0".into(),format!("f(t) = ({})·t+C (C は任意の実数)",b/a),
+            format!("f(t) = ({})·t−({}) (t≠0), f(0) は任意の実数",b/a,a.recip())],
+        Idempotent {a}=>vec!["f(t) = 0".into(),format!("f(t) = ({})·t",a.recip())],
+    }
+}
+
+fn render_range(k:&Kernel,form:&fe_kernel::RangeForm)->String{
+    use fe_kernel::RangeForm::*;
+    let proof=match form {
+        EvenShift{a,b,k,n,..}=>format!("独立な一変数奇数次多項式はそれぞれ全射なので変数を取り直す。
+a={a}, b={b}, k={k}, n={n} とすると f(x+a f(y)^n)=f(x)+b f(k y^n)。以下、零関数でないとする。
+
+D を a f(y)^n 全体で生成される非自明な加法群とする。平行移動の合成・逆から、t∈D に対し f(x+t)=f(x)+T(t) となる加法写像 T:D→R がある。特に T(a f(y)^n)=b f(k y^n)。
+もし非零周期 p があれば、y と y+p で比較して f(k(y+p)^n)=f(k y^n)。引数の差は奇数次多項式で全射だから、任意の t∈D を差に取れて T(t)=0。すると f は k y^n が走る半直線上で零。周期 p で全点をそこに移せるので矛盾。従って T は単射である。
+
+±y の比較で f(y)^n=f(−y)^n。非零 t∈D を固定し y+t に同じ関係を使うと (f(y)+T(t))²=(f(−y)−T(t))²（n は偶数）。元の平方の等式を引けば f は奇関数。特に f|D=T。
+そこで T(h(u))=b f(u) で h:R→D を定義できる。実際 h(k y^n)=a f(y)^n であり、残る半直線は奇性で補える。単射性から h も奇関数。b の正の分母を m とすると、t∈mD に対して bt∈D なので h(u+t)=h(u)+bt。
+
+D は稠密である。そうでなければ D=dZ (d>0) となる（正元の下限が零なら整数倍で稠密、正なら差を取ると下限が最小元）。k と同符号の e=±md を取り、k y₁^n=e, k y₂^n=2e とする。h(e)=be, h(2e)=2be より (f(y₂)/f(y₁))^n=2。一方 b f(yᵢ)∈T(D)=T(d)Z なのでこの比は有理数で矛盾（素因数 2 の指数を比較）。
+
+正の u に対し h(u) は ak と同符号か零。正の t∈mD で h(t)=bt だから b も ak と同符号。従って h(u)/b は u と同符号か零。任意の u を mD の点 r<u<s で挟み、u−r と u−s に適用すると r≤h(u)/b≤s。稠密性から h(u)=bu。よって D=R で f は加法的、a f(y)^n=bk y^n。
+c=f(1) とすれば f(y)²=c²y²。y+1 でも比較して f(y)=cy（c≠0）。従って c^n=bk/a を満たす実数が非零の傾きの候補のすべて。右辺が負なら候補なし、正なら有理数の正根を厳密に確認した場合だけこの規則を使い、その正負を列挙する。
+【検算】零関数および列挙した直線を原式全体に代入し恒等的に成立することを確認した。"),
+        SquareShift{a,b,k,..}=>format!("独立な奇数次の一変数多項式はそれぞれ全射なので変数を取り直す。
+a={a}, b={b}, k={k} とすると f(x+a f(k y²))=f(x)+b y f(y)。
+g(x)=ak f(x/k), β=b/k≠0 と置けば g(x+g(y²))=g(x)+β y g(y)。
+±y の比較で非零点では奇関数。p=g(0) は周期なので g(p)=g(−p)=p より p=0。
+
+D を g の値で生成する加法群とする。奇性より g(y²) とその負で生成できる。従って t∈D なら g(x+t)=g(x)+g(t)（平行移動の増分を x=0 で評価）。
+V=span_Q D 上に g|D を有理線形に延長した作用素を T とする。実際 n v∈D となる正整数 n で T(v)=g(nv)/n とすれば加法性から選び方によらず、T(V)⊂V。V 全体で g=T とはまだ仮定しない。
+T(g(y²))=β y g(y) より y g(y)∈V。t∈D と任意の x で y=x±t の差を取ると
+T(g((x+t)²)−g((x−t)²))=2β(xT(t)+t g(x))。
+xt∈D なら左辺は 4T²(xt)。特に c=g(1) として x=1 を用い、有理線形に延長すると
+2T²(t)=β(T(t)+ct) (t∈V)。
+従って cV⊂V で T は c 倍と可換。x,t,xt∈V なら共通の整数倍で x,t,xt を D に入れられるので、上の差の式を整数倍した二変数に適用して割ると
+T(xt)+cxt=xT(t)+tT(x)  …(＊)。
+
+任意の t∈V で s=T(t) と置く。整数倍で D に戻せば ts∈V。よって sT(s)=β(s²+cts)/2∈V から s²∈V。
+c=0 なら T(s)=βs/2 だが (＊) より T(s²)=βs²。作用素の二次式から s=0。すると β y g(y)=0 で零解になる。
+c≠0 なら (＊) より tT(s)=T(ts)+cts−s²∈V、ゆえに ct²∈V。平方差を使うと cVV⊂V、従って W=cV は積で閉じ、T と c 倍でも閉じる。
+W 上で δ=T−cI とすると (＊) は積の微分則で、δ²=(β/2−2c)δ+(βc−c²)I。δ²(u²) を微分則とこの式で計算し比較すると 2δ(u)²=(βc−c²)u²。同じ式を u² に使い δ(u²)=2uδ(u) を代入すると、非零 u∈W で βc=c²（c²∈W なので存在）。よって c=β、δ=0。T が c 倍と可換なので V 全体で T=cI。
+最後に y∈R に対し β y g(y)=g(g(y²))∈D。特に t∈D では β²t²∈D、偏極により 2β²t g(x)∈D。差の式の左辺も D に入るので 2β²xt+2βt g(x)∈D。正整数 N を N/β が整数となるように取ると、後項の N 倍は D に入る。従って 2Nβ²xt∈D。t=c≠0 を固定し x を動かせば D=R。よって g(x)=βx。
+【検算】元に戻した零解と傾き b/(ak) の直線をそれぞれ原式全体に代入し恒等的に成立することを確認した。"),
+        SlicePair{a,b,k,t,swapped,..}=>format!("{}t={t}, a={a}, b={b}, k={k}, d=a²/b, c=f(t), H(u)=au+bf(u) とする。原式で y=t とした式と x=t とした式は順に\nf(cH(u))=kf(u),   f(H(t)f(u))=dcu+(k−dt)f(u)。\nH(u)=H(v) なら第1式と k≠0 より f(u)=f(v)、さらに a≠0 より u=v。従って H は単射。両式を用いると H(cH(u)) と H(H(t)f(u)) はともに a²cu+(abc+bk)f(u)。単射性から cH(u)=H(t)f(u)、すなわち cu=tf(u)。t≠0 より f(u)=mu。\n第1式に戻すと m=0 または bm²+am=k/t。判別式 a²+4bk/t と二次の公式から上記の候補を得る。\n【検算】候補を各々、切片だけでなく元の二変数方程式全体へ代入し、多項式の両辺が一致することを確認した。",if *swapped{"x と y を交換してから、"}else{""}),
+        Character{a,d,b,c,..}=>format!("独立な奇数次の一変数多項式は各々全射なので変数を取り直す。A={a}, D={d}, B={b}, C={c} として f(A f(x)f(y)+D f(xy))=Bxy+C f(xy)。y=1 で B≠0 より f は単射。従って (x,y) と (xy,1) の比較で f(x)f(y)=s f(xy), s=f(1)≠0（s=0 なら零関数）。\nm=f/s は乗法的で m(1)=1。H(x)=Bx+Cs m(x)=s m((A s²+D s)m(x)) は定数倍の乗法的関数なので H(x)²=H(1)H(x²)。展開すると BCs(x−m(x))²=0。よって f(x)=sx。\n【検算】代入すると A s³+D s²−Cs−B=0 が必要十分。上記の最初の傾きを t とすれば (s−t)(A s²+(D+At)s+(D+At)t−C) に分解でき、二次の公式で重複を除いた実根は上記の通り。"),
+        Orbit{p,r,a,b,c,d}=>format!("必要なら変数を交換し、独立な奇数次多項式を y と取り直す。p={p} は奇数、r={r} は p 未満の偶数。A={a}, B={b}, C={c}, D={d}。式は f(x^r f(x)(A x^(p−r)+B f(y)))=f(C x^(p+1))+f(D x^(r+1)y)。定数解は零。非定数なら x≠0 で f(x)=0 は右辺が全ての y で一定になるので不可。z=f(0)≠0 とすると y=0, A x^(p−r)=−Bz と選べて f(C x^(p+1))=0、矛盾。\nf(u)=f(v) なら各 x で f(D x^(r+1)u)=f(D x^(r+1)v)、従って全倍率で等しい。非零の u,v について h=v/u とすると f(ht)=f(t) が全 t で成立。x を hx に替えても右辺は変わらない。y=1, A x^(p−r)=−B f(1) とすれば左は f(0) で、変更後の引数も 0。従って h^(p−r)=1 で h=1。単射性が従う。y=0 に戻すと A x^p f(x)=C x^(p+1) なので f(x)=Cx/A。\n【検算】零は常に成立。直線は B (C/A)²=D のとき、かつそのときに限り成立。"),
+        UpperRay{scale,power,shift}=>format!("g=f/({scale}), A={shift}>0, n={power} とおく。式は g(g(P)+A g(x)^n)=g(P)+A x^n の形（必要なら変数交換）。x≠0 を固定すると P はもう一方の変数について奇数次で、最高次係数は非零なので全射。\nI=g(R) とする。任意の v∈I と x≠0 について g(v+A g(x)^n)=v+A x^n。従って (v,∞)⊂I。x を固定し v をこの半直線上で動かすと、十分大きな t で g(t)=t+A(x^n−g(x)^n)。半直線同士は重なるから切片 C は全ての x≠0 で共通。大きな x について C=A(x^n−(x+C)^n) となり、n≥2 の係数比較で C=0。従って x≠0 で g(x)=±x、また g は各 (v,∞) 上で恒等。x=0 の原式で g(0)≠0 なら左辺の引数は g(P) より大きく、恒等性に矛盾。従って g(0)=0。正の入力は固定され、負の出力は同じ負の入力からしか来ない。よって I の全点が固定され、外では符号が反転する。\n【検算】列挙した各 I は 0 を含む上方閉集合。g(P)∈I、g(x)^n=x^n なので外側の引数は I に属し、原式に一致。"),
+        Multiplier{a,b}=>format!("独立な奇数次多項式を各変数として取り直し、g=({a})f, b={b} とする。すると g(x(1+g(y)))=g(x)+bxg(y)。従って g(x)−bx は倍率 1+g(y) で不変。倍率 0 があれば g(x)=bx+C。そうでなければ倍率が生成する乗法群 H 上の作用でも不変。H={{1}} なら g=0。以下 h₀∈H, h₀≠1 とする。\n任意の r≠0 に対し x=r/b とおくと、Tᵣ(h)=1+g(hx)=rh+1+g(x)−r は H を H に写す。この差から H−H に r(h₀−1) が含まれ、H−H=R。H+t⊂H なら反射 T₋₁ で共役して H−t⊂H、従って t は周期。非零周期があれば t(H−H)=R も周期となり 0∉H に矛盾。従って H に入る平行移動は恒等のみ。Tᵣ と T₁/ᵣ の合成は恒等なので Tᵣ は H 上全単射。同じ傾きの自己同型は互いの逆との合成が平行移動なので一意。従って Tᵣ は h↦h₀h と可換で切片は 0。ゆえに x≠0 で g(x)=bx−1。\n【検算】零関数と直線は直接成立。最後の族も倍率が非零なら入力の零・非零が変わらず、倍率が 0 なら g(0)=−1 で直線に帰着する。"),
+        Idempotent{a}=>format!("独立な奇数次多項式を各変数として取り直し g=({a})f とおく。P(x,y): g(g(x)+xg(y))=g(x)+g(xy)。従って g(u)=g(v) なら任意の x で g(xu)=g(xv)。定数解は零。非定数なら g(u)=g(0) は u=0 に限る。\ns=g(1), b=g(−1), z=g(0) とする。P(1,y) より s+g(y) は固定点。P(−1,−1) で z=b+s だから g(z)=z=g(0)、従って z=0。P(x,0) は g(g(x))=g(x) を与える。g(h)=s なら P(h,−1) で g(s−hs)=s+g(−h)=s+b=0。s≠0 なので h=1。任意の u≠0 で g(u)=g(g(u)) を倍率 1/g(u) で移すと g(u/g(u))=s。よって u=g(u)。\n【検算】g=0 と g(t)=t は共に P を満たす。"),
+    };
+    format!("方程式: {}（任意の実数 x, y について）\n【結論】{}\n【証明】{}\n",fmt_equation(k),fmt_range(form).join("、 "),proof)
 }

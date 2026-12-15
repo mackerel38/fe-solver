@@ -1288,3 +1288,382 @@ fn bounded_choice_requires_separation() {
     assert!(k.verify_arbitrary(vec![q(-2),qf(-1,2)],pcs.clone()).is_err());
     assert!(k.verify_arbitrary(vec![qf(1,8),qf(1,4)],pcs).is_err());
 }
+
+#[test]
+fn signed_ray_requires_correct_branch_and_balanced_terms() {
+    let u=x().pow(2);
+    let v=f(x().mul(&y()));
+    let w=f(x()).mul(&f(y()));
+    let mut k=Kernel::new(f(u.add(&v)),u.add(&w)).unwrap();
+    let ax=k.axiom();
+    assert_eq!(k.signed_slope(ROOT,ax).unwrap(),q(1));
+    assert!(k.signed_ray(ROOT,ax,ax).is_err());
+    assert!(k_simple().signed_slope(ROOT,ax).is_err());
+    let (b,h,d,hs,_)=k.split_em(ROOT,cl(0,vec![Lit::eq(f(c(-1)).add(&c(1)))])).unwrap();
+    assert!(k.signed_ray(d,ax,h).is_err());
+    assert!(k.signed_ray(b,ax,hs[0]).is_err());
+    let line=k.signed_ray(b,ax,h).unwrap();
+    assert_eq!(*k.clause(line[0]),cl(1,vec![Lit::eq(f(x()).sub(&x()))]));
+    let pw=k.signed_ray(d,ax,hs[0]).unwrap();
+    assert_eq!(pw.len(),3);
+    assert_eq!(*k.clause(pw[1]),cl(0,vec![Lit::eq(f(c(0)))]));
+    for (a,r) in [(u.sub(&v),u.add(&w)),(u.add(&w),u.add(&v.scale(&q(2)))),
+                  (u.add(&v),u.add(&w).add(&c(1))),(f(x()).pow(2).add(&v),u.scale(&q(2)).add(&w))] {
+        let t=Kernel::new(f(a),r).unwrap();
+        assert!(t.signed_slope(ROOT,t.axiom()).is_err());
+    }
+}
+
+#[test]
+fn affine_transport_checks_slice_and_nonconstant_shift() {
+    let r=f(x()).add(&x().mul(&f(y())));
+    for (g,t,ok) in [(x(),x().mul(&y()),true),(x().pow(2),x().pow(3).mul(&y()),true),
+        (c(1),x().mul(&y()),false),(x(),x().mul(&y()).scale(&q(2)),false),
+        (x(),x().mul(&y().pow(2)),false),(x(),f(x()).mul(&y()),false)] {
+        let mut k=Kernel::new(f(g.add(&f(t))),r.clone()).unwrap();
+        let ax=k.axiom();
+        let v=k.affine_transport(ROOT,ax);
+        assert_eq!(v.is_ok(),ok);
+        if let Ok(h)=v {
+            let z=f(c(0));
+            assert_eq!(*k.clause(h),cl(1,vec![Lit::eq(f(x()).sub(&f(c(1)).sub(&z).mul(&x())).sub(&z))]));
+        }
+        assert!(k_simple().affine_transport(ROOT,ax).is_err());
+    }
+}
+
+#[test]
+fn mixed_shift_checks_witness_and_parameter() {
+    let m=x().mul(&f(x()));
+    let eq=|p:Poly|Kernel::new(f(m.add(&p)),m.add(&f(p))).unwrap();
+    let mut k=eq(x().pow(2).mul(&y()));
+    let ax=k.axiom();
+    assert_eq!(k.mixed_slope(ROOT,ax).unwrap(),q(1));
+    assert!(k_simple().mixed_slope(ROOT,ax).is_err());
+    for p in [y().pow(2),x().add(&c(1)).mul(&y()),f(y())] {
+        let bad=eq(p);
+        assert!(bad.mixed_slope(ROOT,bad.axiom()).is_err());
+    }
+    let (b,h,d,v,ids)=k.split_em(ROOT,cl(1,vec![Lit::eq(x()),Lit::eq(f(x()))])).unwrap();
+    for (a,w,i) in [(b,[v[0],v[1]],ids[0]),(d,[v[0];2],ids[0]),(d,[v[0],v[1]],ids[0]+1)]{
+        assert!(k.mixed_shift(a,ax,w,i).is_err());
+    }
+    let r=k.mixed_shift(d,ax,[v[0],v[1]],ids[0]).unwrap();
+    assert_eq!(*k.clause(r),cl(1,vec![Lit::eq(f(x()).sub(&x()).sub(&f(c(0))))]));
+    let pcs=vec![c(0),Poly::cnst(1000),c(0)];
+    let pw=k.verify_piecewise(vec![q(0)],pcs.clone()).unwrap();
+    assert!(pw.free_origin());
+    assert!(k.verify_piecewise(vec![q(1)],pcs.clone()).is_err());
+    assert!(k.verify_piecewise(vec![q(0)],vec![Poly::cnst(1000),c(0),c(0)]).is_err());
+    assert!(Kernel::new(f(x()),c(0)).unwrap().verify_piecewise(vec![q(0)],pcs).is_err());
+    assert!(k.mark_piecewise(b,vec![ax,h,h],pw.clone()).is_err());
+    k.mark_piecewise(b,vec![h;3],pw).unwrap();
+    k.mark_solution(d,r,k.verify_solution(&x().add(&f(c(0)))).unwrap()).unwrap();
+    assert!(k.conclude().complete);
+}
+
+#[test]
+fn polar_shift_checks_both_occurrences() {
+    for (p,t,ok) in [(y(),y(),true),(x().mul(&y()),x().mul(&y()),true),
+        (x().mul(&y()),y(),false),(y().pow(2),y().pow(2),false),(c(3),c(3),false)] {
+        let mut k=Kernel::new(f(f(x()).pow(2).add(&p)),x().pow(2).add(&f(t))).unwrap();
+        let ax=k.axiom();
+        let got=k.polar_shift(ROOT,ax);
+        assert_eq!(got.is_ok(),ok);
+        if let Ok(r)=got {assert_eq!(*k.clause(r),cl(1,vec![Lit::eq(f(x()).sub(&x().mul(&f(c(1)))))]));}
+        assert!(k_simple().polar_shift(ROOT,ax).is_err());
+    }
+}
+
+#[test]
+fn ray_composition_checks_balance_and_ray() {
+    let t=x().mul(&f(x()));
+    let w=f(x()).pow(2);
+    let z=x().mul(&f(y()));
+    let a=f(x().mul(&y()));
+    for (u,v,ok) in [
+        (t.add(&f(y().pow(4))),y().pow(4),true),
+        (t.add(&f(y().pow(3))),y().pow(3),false),
+        (t.add(&f(y().pow(2))),y().pow(2).scale(&q(2)),false),
+        (w.add(&z),a.clone(),true),(w.sub(&z),a.clone(),false),
+        (w.add(&z),a.scale(&q(2)),false),(w.add(&z),a.add(&c(1)),false)
+    ]{
+        let mut k=Kernel::new(f(u),x().pow(2).add(&v)).unwrap();
+        let ax=k.axiom();
+        let got=k.ray_composition(ROOT,ax);
+        assert_eq!(got.is_ok(),ok);
+        if let Ok(r)=got {assert_eq!(*k.clause(r),cl(1,vec![Lit::eq(f(x()).sub(&x().mul(&f(c(1)))))]));}
+        assert!(k_simple().ray_composition(ROOT,ax).is_err());
+    }
+}
+
+#[test]
+fn square_support_checks_terms() {
+    let z=f(y()).pow(2);
+    let h=x().mul(&f(x())).add(&y().mul(&f(y())));
+    for (a,b,ok) in [(z.clone(),h.clone(),true),(z.neg(),h.clone(),false),
+        (z.clone(),h.add(&c(2)),false),(y().pow(2),h,false)]{
+        let mut k=Kernel::new(f(x().pow(2).add(&a)),b).unwrap();
+        let ax=k.axiom();
+        let got=k.square_support(ROOT,ax);
+        assert_eq!(got.is_ok(),ok);
+        if let Ok(r)=got {assert_eq!(*k.clause(r),cl(1,vec![Lit::eq(f(x()).sub(&x().mul(&f(c(1)))))]));}
+        assert!(k_simple().square_support(ROOT,ax).is_err());
+    }
+}
+
+#[test]
+fn graph_transpose_checks_involution_and_determinant() {
+    let u=x().add(&f(x()));
+    let w=u.mul(&f(y()));
+    for (arg,k0,extra,ok) in [(w.clone(),1,0,true),(w.clone(),2,0,false),
+        (w.clone(),1,1,false),(u.mul(&y().add(&f(y()))),1,0,false),
+        (w.add(&x().pow(2)),1,0,false),(w.add(&y()).add(&c(4)),1,0,true)]{
+        let rhs=arg.subst_vars(&[y(),x()]).scale(&q(k0)).add(&c(extra));
+        let mut k=Kernel::new(f(arg),rhs).unwrap();
+        let ax=k.axiom();
+        let got=k.graph_transpose(ROOT,ax);
+        assert_eq!(got.is_ok(),ok);
+        if let Ok(r)=got {
+            let z=f(c(0));
+            assert_eq!(*k.clause(r),cl(1,vec![Lit::eq(f(x()).sub(&f(c(1)).sub(&z).mul(&x())).sub(&z))]));
+        }
+        assert!(k_simple().graph_transpose(ROOT,ax).is_err());
+    }
+}
+
+#[test]
+fn support_action_checks_exact_shape() {
+    let fx=f(x());
+    let v=fx.mul(&f(y()));
+    let w=f(x().pow(2).mul(&c(3)));
+    let u=fx.mul(&x().add(&y()));
+    for (a,b,ok) in [
+        (u.clone(),w.add(&v),true),
+        (u.clone(),x().mul(&fx).add(&v),true),
+        // For a=1, d=2, f(-1)=1/2 and zero elsewhere solves the equation.
+        (u.clone(),w.add(&v.mul(&c(2))),false),
+        (u.neg(),w.add(&v),false),
+        (u.clone(),w.sub(&v),false),
+        (u.clone(),v.sub(&w),false),
+        (u.clone(),v.add(&f(x().pow(2).neg())),false),
+        (u.clone(),v.add(&f(y().pow(2))),false),
+        (u.clone(),v.add(&w).add(&c(1)),false),
+        (u.add(&fx.mul(&y())),v.add(&w),false),
+        (u.clone(),v.clone(),false),
+        (u,w,false)
+    ] {
+        let mut k=Kernel::new(f(a),b).unwrap();
+        let ax=k.axiom();
+        let got=k.support_action(ROOT,ax);
+        assert_eq!(got.is_ok(),ok);
+        if let Ok(r)=got {
+            let z=f(c(0));
+            let eq=f(x()).sub(&x().mul(&f(c(1)).sub(&z))).sub(&z);
+            assert_eq!(*k.clause(r),cl(1,vec![Lit::eq(eq)]));
+        }
+        assert!(k_simple().support_action(ROOT,ax).is_err());
+    }
+}
+
+#[test]
+fn reciprocal_scale_requires_matched_arguments_and_weights() {
+    let a=x().mul(&f(y()));
+    let u=y().mul(&f(x().mul(&c(-3))));
+    let v=f(x().mul(&y()).mul(&c(-3)));
+    for (l,r,ok) in [
+        (a.clone(),u.add(&v).mul(&c(-2)),true),
+        (a.clone(),u.sub(&v),false),
+        (a.clone(),u.add(&f(x().mul(&y()))),false),
+        (a.clone(),u.add(&v).add(&x()),false),
+        (a.add(&x()),u.add(&v),false),
+        (a,v,false)
+    ] {
+        let mut k=Kernel::new(f(l),r).unwrap();
+        let ax=k.axiom();
+        let got=k.reciprocal_scale(ROOT,ax);
+        assert_eq!(got.is_ok(),ok);
+        if let Ok(r)=got {assert_eq!(*k.clause(r),cl(1,vec![Lit::eq(f(x()).sub(&x().mul(&f(c(1)))))]));}
+        assert!(k_simple().reciprocal_scale(ROOT,ax).is_err());
+    }
+}
+
+#[test]
+fn range_upper_accepts_odd_slice_rejects_singular_and_unbalanced() {
+    let v=x().mul(&y().pow(3)).add(&x().pow(2));
+    let upper=|p:Poly,n:u32,a:i64,b:i64|Kernel::new(
+        f(f(p.clone()).scale(&qf(1,2)).add(&f(x()).pow(n).scale(&q(a)))),
+        f(p).add(&x().pow(n).scale(&q(b)))).unwrap();
+    let mut k=upper(v.clone(),4,3,96);
+    assert_eq!(k.classify_range().unwrap(),"upper_ray");
+    assert!(k.conclude().complete);
+    assert!(matches!(k.range_form(),Some(fe_kernel::RangeForm::UpperRay{scale,power:4,..}) if *scale==q(2)));
+    for mut bad in [
+        upper(v.clone(),4,3,95),
+        upper(v.clone(),3,3,48),
+        upper(v,4,-3,-96),
+        upper(y().pow(2),4,3,96),
+        upper(y().mul(&x().sub(&c(2))),4,3,96),
+        upper(f(y()),4,3,96),
+        upper(x(),4,3,96)
+    ] {
+        assert!(bad.classify_range().is_err());
+        assert!(!bad.conclude().complete);
+    }
+    // A theorem containing nonpolynomial branches must never be imported
+    // as the disjunction of the displayed polynomial subfamilies.
+    let (l,r)=k.equation();
+    let mut outer=Kernel::new(l.clone(),r.clone()).unwrap();
+    assert!(outer.import_lemma(ROOT,outer.axiom(),std::rc::Rc::new(k)).is_err());
+}
+
+#[test]
+fn range_multiplier_checks_independence_and_offsets() {
+    let p=x().pow(3).add(&c(2));
+    let v=p.mul(&f(y()));
+    let l=f(p.add(&v.scale(&q(3))));
+    let r=f(p.clone()).sub(&v.scale(&q(5)));
+    let mut k=Kernel::new(l.clone(),r.clone()).unwrap();
+    assert_eq!(k.classify_range().unwrap(),"multiplier_group");
+    assert_eq!(k.conclude().families.len(),2);
+    for (left,right) in [(l.clone(),r.add(&c(1))),(l,f(p.clone())),
+        (f(x().add(&x().mul(&f(x())))),f(x()).add(&x().mul(&f(x())))),
+        (f(x().add(&x().mul(&f(y().pow(2))))),f(x()).add(&x().mul(&f(y().pow(2)))))] {
+        assert!(Kernel::new(left,right).unwrap().classify_range().is_err());
+    }
+}
+
+#[test]
+fn range_retraction_checks_full_product_and_outer_coefficients(){
+    let p=y().sub(&c(1));
+    let t=x().pow(3).sub(&x());
+    let v=p.mul(&f(t.clone()));
+    let l=f(f(p.clone()).add(&v).scale(&q(-2)));
+    let r=f(p.clone()).add(&f(p.mul(&t)));
+    let mut k=Kernel::new(r.clone(),l.clone()).unwrap();
+    assert_eq!(k.classify_range().unwrap(),"image_retraction");
+    assert_eq!(k.conclude().families.len(),2);
+    for (left,right) in [(l.clone(),r.add(&x())),(l,f(p.clone()).add(&f(t))),
+        (f(f(p).add(&v.scale(&q(-2)))),r)] {
+        assert!(Kernel::new(left,right).unwrap().classify_range().is_err());
+    }
+}
+
+#[test]
+fn product_character_requires_both_terms_and_complete_real_roots() {
+    let u=y().add(&c(4));
+    let v=x().pow(3);
+    let z=u.mul(&v);
+    let p=f(u.clone()).mul(&f(v.clone()));
+    let l=f(p.sub(&f(z.clone()).scale(&q(6))));
+    let r=z.scale(&q(6)).sub(&f(z.clone()).scale(&q(11)));
+    let mut k=Kernel::new(r.clone(),l.clone()).unwrap();
+    assert_eq!(k.classify_range().unwrap(),"product_character");
+    assert_eq!(k.conclude().families.len(),3);
+    // Missing term, extraneous term, wrong product; (s-1)(s²-2) is not split over Q.
+    for (a,b) in [(l.clone(),z.clone()),(l.clone(),f(z.clone())),(l,r.add(&x())),
+        (f(p.clone().sub(&f(z.clone()))),f(z.clone()).scale(&q(2)).sub(&z.scale(&q(2)))),
+        (f(p),x().add(&f(z)))] {
+        assert!(Kernel::new(a,b).unwrap().classify_range().is_err());
+    }
+}
+
+#[test]
+fn product_orbit_requires_odd_surjection_and_odd_difference() {
+    let eq=|p:u32,r:u32,v:Poly,d:i64| {
+        let a=x().pow(p).mul(&f(x())).scale(&q(2));
+        let b=x().pow(r).mul(&f(x())).mul(&f(v.clone())).scale(&q(3));
+        let l=f(a.add(&b));
+        let h=f(x().pow(p+1).scale(&q(4)));
+        let k=f(x().pow(r+1).mul(&v).scale(&q(d)));
+        Kernel::new(l,h.add(&k)).unwrap()
+    };
+    for (d,n) in [(12,2),(6,1)] {
+        let mut k=eq(5,2,y().pow(3).add(&c(1)),d);
+        assert_eq!(k.classify_range().unwrap(),"product_orbit");
+        assert_eq!(k.conclude().families.len(),n);
+    }
+    for mut k in [eq(4,2,y(),6),eq(5,1,y(),6),eq(3,2,y().pow(2),6),
+        eq(3,2,x(),6),eq(3,2,y(),0)] {
+        assert!(k.classify_range().is_err());
+    }
+}
+
+#[test]
+fn slice_pair_checks_both_slices_and_the_unsliced_equation() {
+    let l = f(x().scale(&q(6)).add(&f(x()).scale(&q(3))).mul(&f(y())));
+    let rhs = |d, e| y().mul(&f(x())).scale(&q(d)).add(&f(x().mul(&y())).scale(&q(e)));
+    let r = rhs(12, 12);
+    let mut k = Kernel::new(l.clone(), r.clone()).unwrap();
+    assert_eq!(k.classify_range().unwrap(), "slice_pair");
+    assert_eq!(k.conclude().families.len(), 3);
+    // Wrong d, k=0, irrational roots, one altered slice, both slices
+    // intact but spurious candidate lines fail on the full equation.
+    for bad in [rhs(11, 13), rhs(12, -12), rhs(12, 1),
+        r.add(&y().sub(&c(1))), r.add(&x().sub(&c(1)).mul(&y().sub(&c(1))))] {
+        let mut k = Kernel::new(l.clone(), bad).unwrap();
+        assert!(k.classify_range().is_err());
+        assert!(k.range_form().is_none());
+    }
+    // Strictly negative discriminant: zero only.
+    let mut k = Kernel::new(l, rhs(12, -20)).unwrap();
+    assert_eq!(k.classify_range().unwrap(), "slice_pair");
+    assert_eq!(k.conclude().families.len(), 1);
+}
+
+#[test]
+fn square_shift_checks_independence_surjectivity_and_all_terms() {
+    let make = |p: Poly, u: Poly| {
+        (f(p.add(&f(u.pow(2).scale(&q(-2))).scale(&q(3)))),
+         f(p).add(&u.mul(&f(u.clone())).scale(&q(5))))
+    };
+    let (l,r) = make(x(), y());
+    let mut kernel = Kernel::new(l.clone(), r.clone()).unwrap();
+    assert_eq!(kernel.classify_range().unwrap(), "square_shift");
+    let sol = kernel.conclude();
+    assert!(sol.complete);
+    assert_eq!(sol.families.len(), 2);
+    assert!(sol.families.iter().any(|g| g.g() == &x().scale(&qf(-5,6))));
+    for (lhs,rhs) in [
+        make(x().pow(2),y()), make(x(),y().pow(2)), make(x(),x()),
+        make(x().add(&y()),y()), (l.clone(),r.add(&c(1))),
+        (l.clone(),f(x())), (l, f(x()).add(&x().mul(&f(y())))),
+    ] {
+        let mut k=Kernel::new(lhs,rhs).unwrap();
+        assert!(k.classify_range().is_err());
+        assert!(k.range_form().is_none());
+    }
+}
+
+#[test]
+fn even_shift_checks() {
+    let make = |p: Poly, u: Poly, n: u32, b: i64| {
+        (f(p.add(&f(u.clone()).pow(n).scale(&q(-2)))),
+         f(p).add(&f(u.pow(n).scale(&q(-1))).scale(&q(b))))
+    };
+    let (l,r) = make(x(), y(),4,32);
+    let mut kernel = Kernel::new(l.clone(), r.clone()).unwrap();
+    assert_eq!(kernel.classify_range().unwrap(), "even_shift");
+    let sol = kernel.conclude();
+    assert!(sol.complete);
+    assert_eq!(sol.families.len(), 3);
+    for s in [-2,0,2] {
+        assert!(sol.families.iter().any(|g| g.g() == &x().scale(&q(s))));
+    }
+    let (l0,r0) = make(x(),y(),6,-2);
+    let mut zero = Kernel::new(l0,r0).unwrap();
+    assert_eq!(zero.classify_range().unwrap(), "even_shift");
+    assert_eq!(zero.conclude().families.len(),1);
+    for (lhs,rhs) in [
+        make(x().pow(2),y(),4,32), make(x(),y().pow(2),4,32),
+        make(x(),x(),4,32), make(x().add(&y()),y(),4,32),
+        make(x(),y(),3,16), make(x(),y(),4,4),
+        (l.clone(),r.add(&c(1))), (l.clone(),f(x())),
+        (l.clone(), f(x()).add(&f(y().pow(2)))),
+        (l, f(x()).add(&f(y().pow(4).add(&c(1))))),
+    ] {
+        let mut k=Kernel::new(lhs,rhs).unwrap();
+        assert!(k.classify_range().is_err());
+        assert!(k.range_form().is_none());
+    }
+}

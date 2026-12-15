@@ -57,3 +57,6 @@ pub use kernel::{AddFamily, AddKind, BranchId, Conclusion, Fact, Family, Kernel,
 pub use piecewise::{ArbFamily, ArbPiece, PwFamily};
 pub use poly::{Atom, Mono, Poly, Q};
 pub use rational::QsFamily;
+
+mod range;
+pub use range::RangeForm;

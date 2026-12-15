@@ -29,7 +29,7 @@
 | InvAxiom / Weaken | u = 0 ∨ u·inv(u) = 1、A から A ∨ B | inv_axiom_and_weaken |
 | CauchyBounded | 加法的で片側に有界なら 1 次関数 | cauchy_bounded_rule |
 | AffineXY | 既知の型 f(a·xy + g(x)) = a·x·f(y) + h(x)（g, h は y を含まない。x と y の役割が逆でもよい。前提は「x = 0 ∨ …」の x ≠ 0 でだけ成り立つ形でもよい）なら f(x) = (f(1) − f(0))x + f(0)（D35, D37） | affine_xy_rule |
-| AffineFF | 既知の型 f(c·f(x)f(y) + g(x)) = d·y·f(x) + h(x)（c, d ≠ 0）なら f は 1 次（全単射になり、逆関数で変数を取り替えると x ≠ 0 版の AffineXY に帰着。D37） | affine_ff_rule |
+| AffineFF | 既知の型 f(c·f(x)f(y) + g(x)) = d·y·f(x) + h(x)（c, d ≠ 0）なら f はアフィン（零関数でなければ全単射になり、逆関数で変数を取り替えると x ≠ 0 版の AffineXY に帰着。D37） | affine_ff_rule |
 | AdditiveSquare | 「f(x² + y²) − f(x²) − f(y²) = 0」（0 以上で加法的）と「f(x²) − x·f(x) = 0」なら f(x) = f(1)·x（奇関数になり、全体で加法的、f(x + 1) との比較で 1 次。D39） | additive_square_rule |
 | （解の族の検証）verify_solution / verify_piecewise / verify_additive(_kind) / verify_arbitrary | 事実は作らず、解の族の値（検証済みの印）だけを作る。詳細は 2 節 | 2 節の各テスト |
 | ImportLemma | 別に解いた方程式（補題）の解の集合を取り込む | import_lemma_rule |
@@ -343,3 +343,179 @@ punctured_checks_exact_support, tactic_affine_dilation, tactic_affine_punctured�
 - AffineCofinite: f(a x f(x)+b f(P))=c x f(x)+d P、P は y について一次の有理係数多項式。傾きの零点が有限なので、平行移動群の整数差分で例外を取り除き、倍率環上の整性を使う（cofinite_checks_free_variable, tactic_tail_and_cofinite）。
 - verify_algebraic_split: 実代数的数と超越数で別の多項式。実代数的数体上の一変数の非定数多項式は超越数を超越数に写す。多項式の引数を含む型に使う。存在専用（algebraic_split_rejects_ambiguous_products, tactic_algebraic_and_bounded）。
 - bounded_choice: 有界区間で既存の多項式解の符号を各点独立に変更。単項式の絶対値の上界を使い、外側の関数の引数がこの区間に入らない場合などを判定。存在専用（bounded_choice_requires_separation, tactic_algebraic_and_bounded）。両存在証明を independently_check_algebraic_and_bounded_witnesses で独立にも確認。
+
+### 符号の枝・積の代入を含む像の変換
+
+- SignedRay：正の係数で、平方項と f(kxy), f(x)f(y) が対応する型。係数の整合条件は kernel.rs の signed_slope。非負域が mx、負域が同じか符号反転の二択に限られる。f(−1)=−m か否かで分け、必要性の導出と独立に verify_solution と verify_piecewise で両候補を検算して葉を閉じる（signed_ray_requires_correct_branch_and_balanced_terms, tactic_signed_ray）。
+- AffineTransport：f(G(x)+b f(P(x)y))=c f(x)+d x f(y)、G 非定数多項式、P(1)=1、bcd≠0。像の自己同型が共通不動点を持つ場合を係数比較で除き、定数でなければ全射。x=1 の式でアフィン性を得る（affine_transport_checks_slice_and_nonconstant_shift, tactic_affine_transport）。
+
+### 自由な引数に沿う移動、非零の台と半直線（第9周）
+
+- MixedShift と PolarShift：P=A(x)+b x^n y（b≠0、n≥0）で f(P+aR)=f(P)+cS。
+  R=S=xf(x) の場合は非零値をとる非零点の有無で分ける。存在すれば移動群の倍率環を用い、
+  なければ原点での一つの値だけを任意とする。PwFamily の区切りが 0 だけのとき、
+  点の Const(1000) は一つの実パラメータ。verify_piecewise は記号のまま全称検査する。
+  R=f(x)²,S=x² の場合はグラフの移動を極化し実数体の自己準同型に帰着。
+- SquareSupport：f(a x²+b f(y)²)=c xf(x)+d yf(y)。非零値上の単射性と非負域の平行移動で零点を特定し、加法性を示す。
+- RayComposition：f(a xf(x)+b f(t))=c x²+t/b（t=k y^(2n), n≥1）または
+  f(a f(x)²+b x f(y))=c x²+f(kxy)。片側での対合又は値域の包含を出発点に、遠方での直線性から全域で線形と示す。
+- 係数は移動型では非零有理数、後二規則では正の有理数。全て変数交換可。
+  証明は kernel.rs の各メソッド直前。探索テストは tactic_mixed_shift, tactic_polar_and_ray。
+- GraphTranspose：g=f/c，U(x)=x+g(x)，W(x,y)=U(x)(ay+bf(y)+d)+py+qf(y)+r。
+  c≠0, a≠bc で g(W(x,y))=W(y,x) なら W の像で g は対合となる。U はこの対合に不変なので U が定数か W が対称。どちらでも f はアフィン。tactic_graph_transpose を参照。
+
+### 台上の作用と逆数での交換（第10周）
+
+両規則とも二変数の単位等式について変数交換・左右の移項・全体の非零定数倍を許すが、正規化後の式を残余項も含めて照合する。係数は有理数。解の係数の決定と十分性の検証は元の処理に委ねる。
+
+#### SupportAction（support_action_checks_exact_shape, tactic_support_action）
+
+a,b,c,d>0 とし f(af(x)(x+y))=W(x)+df(x)f(y)、W(x)=cxf(x) または c f(bx²)（後者は 2a≠d）を仮定し、アフィン性だけを結論する。z=f(0), S={x:f(x)≠0} とおく。y=−x で W(x)=z−df(x)f(−x)。
+
+1. W=cxf(x)。z≠0 なら S=ℝ であり、±x の式を引いて x≠0 で f(−x)=−f(x)。すると y=0 の式で ±x の左辺は等しいが右辺の差は 2dzf(x)≠0。従って z=0。x∈S なら f(−x)=−cx/d、もう一度適用して f(x)=cx/d。S が空でなければ x∈S を固定し任意の零点 y と 0 を比較すると、同一の非零値が出る。S での単射性から y=0。よって線形。
+2. W=c f(bx²)。x∈S に対し X=af(x), D=df(x) と書き、(u,v)↦(X(x+u), W(x)+Dv) を考える。横成分が全単射で、原式によりグラフの自己同型。
+
+**縦作用が非可換の場合。** 交換子はグラフの移動 (h,k), k≠0。このとき像は無限。グラフの移動の横成分の群 L は共役により各 X 倍に閉じる。t∈S を T=af(t)≠1 で固定する。二つの作用の積と逆順の積を比較して
+C(x)=(1−T)Xx−(1−X)Tt∈L (x∈S)。
+任意の実数 x に対し f(x+nh)=f(x)+nk なので C(x+nh) は整数 n の二次以下の式で、高々一つの例外を除き L に入る。三階差分が 0 なので例外も L に入る。差 C(x+h)−C(x) から x=0 の同じ差を引き、さらに (1−T)(X−af(0))h∈L を引けば (1−T)akx∈L。従って L=ℝ で F=f−z は加法的。y=x,0 の比較で W=d(f(x)−z)²+z−dz²。F は非負域で下に有界なので非負域で非負（負値があれば自然数倍が矛盾）。単調性により線形。
+
+**縦作用が可換の場合。** W≡0 なら z=0 で S⊂(−∞,0)。S が空でないと仮定する。x∈S で y=x とすると 2Xx∈S より X>0。各横作用は S を S に全単射で写し、上限 U≤0 を固定する。U=X(x+U) より U≠0、X=U/(x+U)。従って 1/f は S 上、傾き a/U の一次式。S が単集合なら上限が S に入り x=U で X=1/2、かつ y=x で D=1。ゆえに 2a=d。
+ここで単集合 S={U} なら f(t)=0 (t≠U), f(U)=1/d, a=d/2 を満たし得るため、**この場合を係数で除外する必要がある**。a≠d/2 を仮定すれば S は二点以上。1/f(X(x+y))=1/(D f(y)) の y∈S での傾きから XD=1、従って X が一定となり矛盾。
+
+W≢0 なら台上のどこかで W≠0（台外 W=z、z≠0 なら W(0)=cz）。D が全て 1 なら像は有限で非零の平行移動は不可能。したがって可換性により縦作用は共通不動点 p≠0 を持つ。W=p(1−D) (x∈S)。±x∈S なら W の偶性で f(x)=f(−x)、z−df(x)²=p(1−D)。x∈S,−x∉S なら W=z で D は固定。よって像が有限。定数解は既にアフィンなので、像に二点以上あるとする。像の直径より |D|=1。z≠0 なら W(0)≠0 なので dz=−1、W(0)=−2/d。0 が像にあれば −2/d も像に入り矛盾。0 が像になければ全ての x で f(x)=f(−x)、W=−2/d が一定で D も一定となり矛盾。
+z=0 なら W≠0 の点で D=−1、W=−1/d。縦作用が 1/d を −2/d に写すので像は {0,−1/d}。S 上は全て D=−1、W=−1/d、S は正負対称。x,−x の作用の差から 2Xx は周期、共役で 2x も周期。横作用は台と補集合を交換するから y∈S に対し 2X(x+y) も周期であり、全実数が周期となり矛盾。
+
+#### ReciprocalScale（reciprocal_scale_requires_matched_arguments_and_weights, tactic_reciprocal_scale）
+
+f(a x f(y))=d (y f(bx)+f(bxy))、abd≠0。bx を x と改め A=a/b とする。
+x=0 より f(0)=0。零関数でないなら y=1 より s=f(1)≠0、x=1 で f(A f(y))=d(sy+f(y)) なので単射。
+y≠0 のとき (xy,1/y) と比較すると f(t f(y)/(y f(1/y)))=y f(t) が全 t で成立。
+任意の u≠0 に y=f(u)/s を使い t=1 とすれば、単射性で比は u である。従って M=f/s は乗法的。M(As)=2d なので x=1 の式は M(M(y))=(y+M(y))/2。左辺が乗法的だから y² と比較して (y−M(y))²=0。よって f(x)=sx。
+
+### 像と安定化群による根の全解証明（RangeForm）
+
+kernel の range.rs と Kernel::classify_range が原式の差を非零定数倍・移項・変数交換を許して全項照合する。
+RangeForm は根だけの双方向の証明。探索は形の判定を要求するだけで係数・解を渡せない。
+Conclusion.range_form がある場合はそれが全解の記述であり、families はそのうち多項式代入で
+再検算したものに限る。従って非多項式部分を落として ImportLemma することは検証核で拒否する。
+CLI の families と日本語の証明文は RangeForm 全体を表示する。次はいずれも正則性を仮定しない。
+
+1. **UpperRay**：f(b f(P(x,y))+a f(x)^n)=f(P(x,y))+a s^(n+1)x^n。
+   a>0, b≠0, s=1/b、n≥2 偶数（探索上限32）、x≠0 を固定すると P は y について全射。
+   実装では y の最高次数が奇数でその係数が x の非零単項式であることを要求する。
+   g=f/s, A=a s^n>0, I=g(R)。任意の v∈I, x≠0 に対し
+   g(v+A g(x)^n)=v+A x^n。ゆえに (v,∞)⊂I。異なる x の半直線上で g(t)−t は
+   一定の共通値 C。十分大きい x で C=A(x^n−(x+C)^n) だから x^(n−1) の係数から C=0。
+   非零 x で g(x)=±x、各 (v,∞) で g は恒等。x=0 で g(0)≠0 なら左の引数は
+   g(P) より大きく値が一致しない。従って g(0)=0、正の入力は固定され負の出力は
+   同じ負の入力からしか来ない。I は 0 を含む上方閉集合、I 上は恒等、外で符号反転。
+   逆にそのような I を任意に選ぶと、引数は g(P) 以上で I に属し両辺が一致する。
+   I=R、[c,∞) (c≤0)、(c,∞) (c<0)。固定区間ごとの選択ではなく境界を連動させる。
+
+2. **Multiplier**：独立な奇数次の一変数多項式 X,Y を変数に取り直して
+   f(X+aX f(Y))=f(X)+bX f(Y), ab≠0。g=a f とすると g(x)−bx は倍率 1+g(y) で不変。
+   倍率 0 があれば g(x)=bx+C。なければ倍率が生成する乗法群 H 全体でも不変。
+   H={1} なら g=0。他の場合は h₀≠1 を H から取る。任意の r≠0 について x=r/b として
+   Tᵣ(h)=1+g(hx)=rh+1+g(x)−r は H を H に写す。Tᵣ(h₀)−Tᵣ(1) から H−H=R。
+   H+t⊂H なら反射 T₋₁ が自己逆だから共役で H−t⊂H。よって t は周期。
+   t≠0 なら任意の h∈H について th も周期（hH=H）で t(H−H)=R も周期、0∉H に反する。
+   従って H を H に送る平行移動は恒等のみ。Tᵣ と T₁/ᵣ の両合成は恒等で全単射。
+   同じ傾きの自己同型は商を取ると平行移動なので一意。Tᵣ は h↦h₀h と可換で切片が 0。
+   よって g(x)=bx−1 (x≠0) で g(0) は自由。零、直線、最後の族はどれも代入で成立。
+   最後の族で倍率 0 が現れれば g(0)=−1 なので直線に含まれる。
+
+3. **Idempotent**：同様に X,Y は独立な奇数次の一変数多項式。
+   f(a f(X)+aX f(Y))=f(X)+f(XY), a≠0。g=a f で P(x,y): g(g(x)+xg(y))=g(x)+g(xy)。
+   g(u)=g(v) なら P(x,u),P(x,v) の比較で g(xu)=g(xv)。非定数なら g(u)=g(0) は u=0 のみ。
+   s=g(1), b=g(−1), z=g(0)。P(1,y) より s+g(y) は固定点。P(−1,−1) から z=b+s、
+   従って g(z)=z=g(0) で z=0。P(x,0) から g(g(x))=g(x)。g(h)=s なら g(−h)=b、
+   P(h,−1) から g(s−hs)=0、s≠0 より h=1。u≠0 なら g(u)=g(g(u)) に倍率 1/g(u)
+   を用い g(u/g(u))=s、従って u=g(u)。定数解は零のみ。零と恒等はどちらも成立。
+
+テスト：range_upper_accepts_odd_slice_rejects_singular_and_unbalanced、
+range_multiplier_checks_independence_and_offsets、
+range_retraction_checks_full_product_and_outer_coefficients、tactic_range_forms_outside_corpus。
+
+### 積の分離（第12周B）
+
+検証核 range/products.rs。既存の classify_range の根専用証明書に二つの定理を追加。
+等式全体の係数を正規化して照合し、各解も verify_solution に渡す。探索側は
+最初から集合を受け取らず、検証核以外では解の完全性を確定しない。
+
+**product_character**（product_character_requires_both_terms_and_complete_real_roots）。
+x,y はそれぞれ独立な奇数次一変数多項式に置き換えてよい（各々全射）。
+f(A f(x)f(y)+D f(xy))=Bxy+C f(xy)、ABC≠0。y=1 で単射、
+(x,y) と (xy,1) を比べると f(x)f(y)=s f(xy), s=f(1)≠0。
+m=f/s は乗法的で H(x)=Bx+Cs m(x)=s m((As²+Ds)m(x))。
+H(x)²=H(1)H(x²) は定数倍が零でも成立し、BCs(x−m(x))²=0 を得る。
+よって直線のみ。代入すると As³+Ds²−Cs−B=0 が必要十分。
+実装は ±n/j (1≤n,j≤12) に根が見つかり、残りの二次式の実根が
+全て有理数の場合のみ証明を発行。判別式は厳密比較し、平方根は二乗で再確認。
+
+**product_orbit**（product_orbit_requires_odd_surjection_and_odd_difference）。
+p は正の奇数（実装は31以下）、0≤r<p は偶数、ABCD≠0。変数交換可、
+y は独立な奇数次一変数多項式に置換可。
+f(x^r f(x)(A x^(p−r)+B f(y)))=f(C x^(p+1))+f(D x^(r+1)y)。
+非定数なら非零点での零値は右辺から不可能。f(0)≠0 と仮定して
+y=0, A x^(p−r)=−B f(0) と置けば f(C x^(p+1))=0 で矛盾。
+f(u)=f(v) は任意倍率で保存（D x^(r+1) が全射）。uv≠0 なら
+h=v/u について f(ht)=f(t)。x→hx で右辺は不変なので、y=1 とし
+A x^(p−r)=−B f(1) で左の引数を零にすれば、変更後も引数は零。
+h^(p−r)=1、従って h=1 で単射。y=0 より f(x)=Cx/A。
+逆に零は常に解、直線は B(C/A)²=D のときのみ解。
+
+両定理の探索・再検証・表示の結合試験：tactic_product_classes_outside_corpus。
+
+### 13A 二切片の単射照合 (slice_pair)
+二変数等式の差から外側の f を一つ分離し、変数交換と t=1,−1,2 を試す。
+a,b,k≠0、d=a²/b、H(u)=au+bf(u)、c=f(t) に対し、片方の変数を t に固定した二式が
+f(cH(u))=k f(u), f(H(t)f(u))=dcu+(k−dt)f(u) となればよい。
+第1式より H は単射。両引数を H で写すとどちらも a²cu+(abc+bk)f(u) なので cu=tf(u)。
+従って解は直線 m u のみで、m=0 または bm²+am=k/t。実根を有理数で尽くせるときだけ進み、
+全候補を元の式全体で verify_solution する。一つでも不合格なら分類を返さない。
+切片上で消える任意の項も、直線に対する検算が通れば許す。探索量制限は失敗側にのみ働く。
+テスト: slice_pair_checks_both_slices_and_the_unsliced_equation, tactic_slice_pair_outside_corpus。
+
+### 14A 二乗シフトの加法群 (square_shift)
+P,Q は互いに異なる変数の奇数次一変数多項式。a,b,k は非零有理数。
+f(P+a f(k Q²))=f(P)+b Q f(Q) の全項を比較する。項数・次数上限は探索のみ。
+テスト: square_shift_checks_independence_surjectivity_and_all_terms, tactic_square_shift_outside_corpus。
+
+独立な奇数次の一変数多項式はそれぞれ全射なので変数を取り直す。
+ f(x+a f(k y²))=f(x)+b y f(y)。
+g(x)=ak f(x/k), β=b/k≠0 と置けば g(x+g(y²))=g(x)+β y g(y)。
+±y の比較で非零点では奇関数。p=g(0) は周期なので g(p)=g(−p)=p より p=0。
+
+D を g の値で生成する加法群とする。奇性より g(y²) とその負で生成できる。従って t∈D なら g(x+t)=g(x)+g(t)（平行移動の増分を x=0 で評価）。
+V=span_Q D 上に g|D を有理線形に延長した作用素を T とする。実際 n v∈D となる正整数 n で T(v)=g(nv)/n とすれば加法性から選び方によらず、T(V)⊂V。V 全体で g=T とはまだ仮定しない。
+T(g(y²))=β y g(y) より y g(y)∈V。t∈D と任意の x で y=x±t の差を取ると
+T(g((x+t)²)−g((x−t)²))=2β(xT(t)+t g(x))。
+xt∈D なら左辺は 4T²(xt)。特に c=g(1) として x=1 を用い、有理線形に延長すると
+2T²(t)=β(T(t)+ct) (t∈V)。
+従って cV⊂V で T は c 倍と可換。x,t,xt∈V なら共通の整数倍で x,t,xt を D に入れられるので、上の差の式を整数倍した二変数に適用して割ると
+T(xt)+cxt=xT(t)+tT(x)  …(＊)。
+
+任意の t∈V で s=T(t) と置く。整数倍で D に戻せば ts∈V。よって sT(s)=β(s²+cts)/2∈V から s²∈V。
+c=0 なら T(s)=βs/2 だが (＊) より T(s²)=βs²。作用素の二次式から s=0。すると β y g(y)=0 で零解になる。
+c≠0 なら (＊) より tT(s)=T(ts)+cts−s²∈V、ゆえに ct²∈V。平方差を使うと cVV⊂V、従って W=cV は積で閉じ、T と c 倍でも閉じる。
+W 上で δ=T−cI とすると (＊) は積の微分則で、δ²=(β/2−2c)δ+(βc−c²)I。δ²(u²) を微分則とこの式で計算し比較すると 2δ(u)²=(βc−c²)u²。同じ式を u² に使い δ(u²)=2uδ(u) を代入すると、非零 u∈W で βc=c²（c²∈W なので存在）。よって c=β、δ=0。T が c 倍と可換なので V 全体で T=cI。
+最後に y∈R に対し β y g(y)=g(g(y²))∈D。特に t∈D では β²t²∈D、偏極により 2β²t g(x)∈D。差の式の左辺も D に入るので 2β²xt+2βt g(x)∈D。正整数 N を N/β が整数となるように取ると、後項の N 倍は D に入る。従って 2Nβ²xt∈D。t=c≠0 を固定し x を動かせば D=R。よって g(x)=βx。
+【検算】元に戻した零解と傾き b/(ak) の直線をそれぞれ原式全体に代入し恒等的に成立することを確認した。
+
+## 偶数乗の平行移動 (EvenShift)
+
+対象は f(P+a f(Q)^n)=f(P)+b f(k Q^n)。P,Q は独立な奇数次一変数多項式、a,b,k は非零有理数、n は正の偶数。実装は n≤16、Q の次数≤32、項数≤16、左引数33項以下。正の無理根が必要な場合は判定を見送る。差の全項を照合し、既存の根専用 classify_range と verify_solution を通す。テスト: even_shift_checks、tactic_even_shift。
+独立な一変数奇数次多項式はそれぞれ全射なので変数を取り直す。
+a={a}, b={b}, k={k}, n={n} とすると f(x+a f(y)^n)=f(x)+b f(k y^n)。以下、零関数でないとする。
+
+D を a f(y)^n 全体で生成される非自明な加法群とする。平行移動の合成・逆から、t∈D に対し f(x+t)=f(x)+T(t) となる加法写像 T:D→R がある。特に T(a f(y)^n)=b f(k y^n)。
+もし非零周期 p があれば、y と y+p で比較して f(k(y+p)^n)=f(k y^n)。引数の差は奇数次多項式で全射だから、任意の t∈D を差に取れて T(t)=0。すると f は k y^n が走る半直線上で零。周期 p で全点をそこに移せるので矛盾。従って T は単射である。
+
+±y の比較で f(y)^n=f(−y)^n。非零 t∈D を固定し y+t に同じ関係を使うと (f(y)+T(t))²=(f(−y)−T(t))²（n は偶数）。元の平方の等式を引けば f は奇関数。特に f|D=T。
+そこで T(h(u))=b f(u) で h:R→D を定義できる。実際 h(k y^n)=a f(y)^n であり、残る半直線は奇性で補える。単射性から h も奇関数。b の正の分母を m とすると、t∈mD に対して bt∈D なので h(u+t)=h(u)+bt。
+
+D は稠密である。そうでなければ D=dZ (d>0) となる（正元の下限が零なら整数倍で稠密、正なら差を取ると下限が最小元）。k と同符号の e=±md を取り、k y₁^n=e, k y₂^n=2e とする。h(e)=be, h(2e)=2be より (f(y₂)/f(y₁))^n=2。一方 b f(yᵢ)∈T(D)=T(d)Z なのでこの比は有理数で矛盾（素因数 2 の指数を比較）。
+
+正の u に対し h(u) は ak と同符号か零。正の t∈mD で h(t)=bt だから b も ak と同符号。従って h(u)/b は u と同符号か零。任意の u を mD の点 r<u<s で挟み、u−r と u−s に適用すると r≤h(u)/b≤s。稠密性から h(u)=bu。よって D=R で f は加法的、a f(y)^n=bk y^n。
+c=f(1) とすれば f(y)²=c²y²。y+1 でも比較して f(y)=cy（c≠0）。従って c^n=bk/a を満たす実数が非零の傾きの候補のすべて。右辺が負なら候補なし、正なら有理数の正根を厳密に確認した場合だけこの規則を使い、その正負を列挙する。
+【検算】零関数および列挙した直線を原式全体に代入し恒等的に成立することを確認した。

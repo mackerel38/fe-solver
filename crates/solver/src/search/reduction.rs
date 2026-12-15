@@ -66,7 +66,7 @@ impl Searcher {
                 continue;
             }
             let concl = sub.e.k.conclude();
-            if !concl.complete || !concl.pw_families.is_empty() || !concl.add_families.is_empty() {
+            if !concl.complete || concl.range_form.is_some() || !concl.pw_families.is_empty() || !concl.add_families.is_empty() {
                 continue;
             }
             let lemma = std::rc::Rc::new(sub.e.k);
@@ -182,6 +182,41 @@ impl Searcher {
                     self.self_compose_rules(st)?;
                     if self.closed(st) {return Ok(());}
                     self.bump("affine_cofinite");
+                    self.e.add_fact(st,r)?;
+                    return Ok(());
+                }
+                if let Ok(r)=self.e.k.graph_transpose(st.b,u) {
+                    self.bump("graph_transpose");
+                    self.e.add_fact(st,r)?;
+                    return Ok(());
+                }
+                if let Ok(r)=self.e.k.square_support(st.b,u) {
+                    self.bump("square_support");
+                    self.e.add_fact(st,r)?;
+                    return Ok(());
+                }
+                if let Ok(r)=self.e.k.reciprocal_scale(st.b,u) {
+                    self.bump("reciprocal_scale");
+                    self.e.add_fact(st,r)?;
+                    return Ok(());
+                }
+                if let Ok(r)=self.e.k.support_action(st.b,u) {
+                    self.bump("support_action");
+                    self.e.add_fact(st,r)?;
+                    return Ok(());
+                }
+                if let Ok(r)=self.e.k.polar_shift(st.b,u) {
+                    self.bump("polar_shift");
+                    self.e.add_fact(st,r)?;
+                    return Ok(());
+                }
+                if let Ok(r)=self.e.k.ray_composition(st.b,u) {
+                    self.bump("ray_composition");
+                    self.e.add_fact(st,r)?;
+                    return Ok(());
+                }
+                if let Ok(r)=self.e.k.affine_transport(st.b,u) {
+                    self.bump("affine_transport");
                     self.e.add_fact(st,r)?;
                     return Ok(());
                 }

@@ -92,7 +92,12 @@ impl Mono {
         self.0.is_empty()
     }
     pub fn degree(&self) -> u32 {
-        self.0.iter().map(|(_, e)| *e).sum()
+        // 指数の合計が u32 の範囲を超えたら、巻き戻った値で誤判定しないよう
+        // 証明を中止する（異常終了は未解決として扱われる）。
+        self.0
+            .iter()
+            .map(|(_, e)| *e)
+            .fold(0u32, |acc, e| acc.checked_add(e).expect("exponent overflow"))
     }
     pub fn mul(&self, other: &Mono) -> Mono {
         let (a, b) = (&self.0, &other.0);
@@ -109,7 +114,13 @@ impl Mono {
                     j += 1;
                 }
                 std::cmp::Ordering::Equal => {
-                    out.push((a[i].0.clone(), a[i].1 + b[j].1));
+                    // 指数の加算が u32 の範囲を超えたら、巻き戻った指数で
+                    // 異なる単項式を等しいと誤判定しないよう証明を中止する。
+                    let e = a[i]
+                        .1
+                        .checked_add(b[j].1)
+                        .expect("exponent overflow");
+                    out.push((a[i].0.clone(), e));
                     i += 1;
                     j += 1;
                 }
@@ -528,5 +539,25 @@ impl fmt::Display for Poly {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    #[should_panic(expected = "exponent overflow")]
+    fn mono_mul_rejects_exponent_overflow() {
+        let a = Mono(vec![(Atom::Var(0), 65536)]);
+        let b = Mono(vec![(Atom::Var(0), u32::MAX - 65535)]);
+        let _ = a.mul(&b);
+    }
+
+    #[test]
+    fn mono_mul_normal_exponents() {
+        let a = Mono(vec![(Atom::Var(0), 2)]);
+        let b = Mono(vec![(Atom::Var(0), 3), (Atom::Var(1), 1)]);
+        assert_eq!(a.mul(&b).factors(), &[(Atom::Var(0), 5), (Atom::Var(1), 1)]);
     }
 }

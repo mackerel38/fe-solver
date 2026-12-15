@@ -73,6 +73,15 @@ pub enum Rule {
     AffineProduct { premise: Fact },
     AffineDilation { premise: Fact },
     AffinePunctured { premise: Fact },
+    GraphTranspose { premise:Fact },
+    SquareSupport { premise:Fact },
+    MixedShift { premise: Fact, witness:[Fact;2] },
+    PolarShift { premise:Fact },
+    ReciprocalScale { premise:Fact },
+    SupportAction { premise:Fact, square:bool },
+    RayComposition { premise:Fact, transport:bool },
+    SignedRay { premise: Fact, sign: Fact },
+    AffineTransport { premise: Fact },
     LinearTail { premise: Fact },
     AffineCofinite { premise: Fact },
     AffineImage { premise: Fact },
@@ -274,6 +283,7 @@ impl AddFamily {
 /// add_families が空でなければ、解の集合は加法的関数を含む族を含む（病的な解をもつ）。
 #[derive(Clone, Debug)]
 pub struct Conclusion {
+    pub range_form: Option<crate::RangeForm>,
     pub complete: bool,
     pub families: Vec<Family>,
     pub pw_families: Vec<PwFamily>,
@@ -290,6 +300,7 @@ pub struct Kernel {
     branches: Vec<BranchRec>,
     consts: Vec<ConstRec>,
     axiom: Fact,
+    range: Option<(crate::RangeForm, Vec<Family>)>,
 }
 
 type R<T> = Result<T, String>;
@@ -323,6 +334,7 @@ impl Kernel {
             }],
             consts: Vec::new(),
             axiom: Fact { kernel: id, idx: 0 },
+            range: None,
         };
         // 規則 Axiom: 与えられた方程式そのもの。f は方程式を満たすと仮定しているので成り立つ。
         let c = Clause::new(2, vec![Lit::eq(lhs.sub(&rhs))])?;
@@ -1424,6 +1436,445 @@ impl Kernel {
         false
     }
 
+    /// Recognize f(P+aR)=f(P)+cS, with R,S respectively x f(x),x f(x)
+    /// or f(x)^2,x^2. P=A(x)+b*x^k*y (k>=0,b!=0), so it ranges over
+    /// the entire line for each x!=0. Return only rational coefficients.
+    fn shift_pair(&self, target:BranchId, premise:Fact, mixed:bool)->R<(Q,Q)> {
+        self.check_branch(target)?;
+        let cl=self.premise(premise,target)?;
+        if cl.nvars()!=2 || !cl.is_unit() || cl.lits()[0].rel()!=Rel::Eq {
+            return Err("二変数単位等式でない".into());
+        }
+        let p=cl.lits()[0].poly();
+        for (m,lam) in p.terms() {
+            let [(Atom::F(arg),1)]=m.factors() else {continue};
+            for (i,j) in [(0,1),(1,0)] {
+                let x=Poly::var(i);
+                let fx=Poly::f(x.clone());
+                let (r,s)=if mixed {
+                    (x.mul(&fx),x.mul(&fx))
+                } else {(fx.pow(2),x.pow(2))};
+                let Some((_,a))=arg.terms().iter().find(|(u,_)|*u==r.terms()[0].0) else {continue};
+                let t=arg.sub(&r.scale(a));
+                if t.has_f() || t.has_inv() || !t.consts().is_empty() {continue;}
+                let mut ys=t.terms().iter().flat_map(|(u,_)|u.factors()).filter(|(v,_)|*v==Atom::Var(j));
+                if !matches!(ys.next(),Some((_,1))) || ys.next().is_some() {continue;}
+                let rest=Poly::f((**arg).clone()).sub(&p.scale(&(Q::one()/lam))).sub(&Poly::f(t));
+                if let [(u,c)]=rest.terms() {
+                    if *u==s.terms()[0].0 {return Ok((a.clone(),c.clone()));}
+                }
+            }
+        }
+        Err("自由な平行移動の条件外".into())
+    }
+
+    pub fn mixed_slope(&self, target:BranchId, premise:Fact)->R<Q> {
+        let (a,c)=self.shift_pair(target,premise,true)?;
+        Ok(c/a)
+    }
+
+    /// H={h: f(t+h)=f(t)+rh for all t}, r=c/a. For every x, axf(x)
+    /// is in H (trivial at 0). The witness makes H nonzero. As in
+    /// AffineOrbit, M={m:mH⊆H} contains 2a(f(x)+rx) by taking x±h,
+    /// hence 4ch for h∈H. Thus 2cx and 2af(x) have sum and product
+    /// in M. Every real has degree ≤2 and is integral over M, whence
+    /// M is a field (use the integral equation for each inverse).
+    /// A proper M gives u>0 outside M with u² in M by completing a
+    /// square. M(√u)=M(u) by degree, contradicting conjugation u↦-u
+    /// since u is a square there. Hence H=R.
+    pub fn mixed_shift(&mut self,target:BranchId,premise:Fact,witness:[Fact;2],id:u32)->R<Fact>{
+        let r=self.mixed_slope(target,premise)?;
+        let w=Poly::cnst(id);
+        let nz=Clause::new(0,vec![Lit::ne(w.clone())])?;
+        let nf=Clause::new(0,vec![Lit::ne(Poly::f(w))])?;
+        let h=self.premise(witness[0],target)?;
+        let k=self.premise(witness[1],target)?;
+        if !((*h==nz && *k==nf)||(*h==nf && *k==nz)) {
+            return Err("非零点での非零値の証人がない".into());
+        }
+        let x=Poly::var(0);
+        let g=x.scale(&r).add(&Poly::f(Poly::zero()));
+        let out=Clause::new(1,vec![Lit::eq(Poly::f(x).sub(&g))])?;
+        Ok(self.push(out,target,Rule::MixedShift{premise,witness}))
+    }
+
+    /// The translation group of the graph contains (af(x)^2,cx²)
+    /// for every x!=0, hence its vertical projection is all of R.
+    /// For (h,k) in the group, take x±nh and subtract to obtain
+    /// n*(4af(x)k,4cxh) in the group for all sufficiently large
+    /// integers n. Consecutive differences remove n. As f is not
+    /// identically zero and k is arbitrary, the first projection
+    /// is all of R too: f=F+z with F additive, onto. Thus
+    /// a F(f(x)^2)=cx². Subtract at ±x: F(4z F(x))=0 implies z=0.
+    /// Polarization gives F(F(x)F(y))=(c/a)xy; F is injective, and
+    /// y=1 yields F(x)F(y)=F(xy)F(1). A normalized real field
+    /// endomorphism preserves positive squares and fixes Q, hence R.
+    pub fn polar_shift(&mut self,target:BranchId,premise:Fact)->R<Fact>{
+        self.shift_pair(target,premise,false)?;
+        self.linear_consequence(target,Rule::PolarShift{premise})
+    }
+
+    /// f(a f(x)(x+y)) = W(x)+d f(x)f(y), W=c x f(x) or c f(bx²).
+    /// The proof, including the zero-slope and commuting cases, is in
+    /// docs/TACTICS.md (SupportAction). Only infer affinity; candidate
+    /// coefficients and sufficiency must still be checked independently.
+    pub fn support_action(&mut self,target:BranchId,premise:Fact)->R<Fact>{
+        self.check_branch(target)?;
+        let cl=self.premise(premise,target)?;
+        if cl.nvars()!=2 || !cl.is_unit() || cl.lits()[0].rel()!=Rel::Eq {
+            return Err("二変数単位等式でない".into());
+        }
+        let p=cl.lits()[0].poly();
+        for (m,lam) in p.terms() {
+            let [(Atom::F(arg),1)]=m.factors() else {continue};
+            if arg.terms().len()!=2 {continue;}
+            for (i,j) in [(0,1),(1,0)] {
+                let x=Poly::var(i);
+                let y=Poly::var(j);
+                let fx=Poly::f(x.clone());
+                let a=&arg.terms()[0].1;
+                if !a.is_positive() || **arg!=fx.mul(&x.add(&y)).scale(a) {continue;}
+                let rhs=Poly::f((**arg).clone()).sub(&p.scale(&(Q::one()/lam)));
+                let product=fx.mul(&Poly::f(y));
+                let Some((_,d))=rhs.terms().iter().find(|(u,_)|*u==product.terms()[0].0)
+                    else {continue};
+                if !d.is_positive() {continue;}
+                let rest=rhs.sub(&product.scale(d));
+                let [(u,c)]=rest.terms() else {continue};
+                if !c.is_positive() {continue;}
+                let square=matches!(u.factors(),[(Atom::F(t),1)]
+                    if t.terms().len()==1 && t.terms()[0].1.is_positive() &&
+                        t.terms()[0].0==x.pow(2).terms()[0].0);
+                // A singleton negative support is possible at 2a=d.
+                if square && a+a==*d {continue;}
+                if square || *u==x.mul(&fx).terms()[0].0 {
+                    let z=Poly::f(Poly::zero());
+                    let slope=Poly::f(Poly::one()).sub(&z);
+                    let v=Poly::var(0);
+                    let diff=Poly::f(v.clone()).sub(&slope.mul(&v)).sub(&z);
+                    let out=Clause::new(1,vec![Lit::eq(diff)])?;
+                    return Ok(self.push(out,target,Rule::SupportAction{premise,square}));
+                }
+            }
+        }
+        Err("台上のアフィン作用の条件外".into())
+    }
+
+    /// f(a x f(y))=d (y f(bx)+f(bxy)), a,b,d nonzero.
+    /// See docs/TACTICS.md: comparing y and its reciprocal forces
+    /// every nonzero scalar to act on the range by a dilation.
+    pub fn reciprocal_scale(&mut self,target:BranchId,premise:Fact)->R<Fact>{
+        self.check_branch(target)?;
+        let cl=self.premise(premise,target)?;
+        if cl.nvars()!=2 || !cl.is_unit() || cl.lits()[0].rel()!=Rel::Eq {
+            return Err("二変数単位等式でない".into());
+        }
+        let p=cl.lits()[0].poly();
+        for (m,lam) in p.terms() {
+            let [(Atom::F(arg),1)]=m.factors() else {continue};
+            for (i,j) in [(0,1),(1,0)] {
+                let x=Poly::var(i);
+                let y=Poly::var(j);
+                if arg.terms().len()!=1 || arg.monic()!=x.mul(&Poly::f(y.clone())) {continue;}
+                let rhs=Poly::f((**arg).clone()).sub(&p.scale(&(Q::one()/lam)));
+                if rhs.terms().len()!=2 {continue;}
+                for (u,d) in rhs.terms() {
+                    let [(Atom::F(t),1)]=u.factors() else {continue};
+                    if t.terms().len()!=1 || t.monic()!=x.mul(&y) {continue;}
+                    let bx=x.scale(&t.terms()[0].1);
+                    if rhs==Poly::f((**t).clone()).add(&y.mul(&Poly::f(bx))).scale(d) {
+                        return self.linear_consequence(target,Rule::ReciprocalScale{premise});
+                    }
+                }
+            }
+        }
+        Err("逆数による倍率の条件外".into())
+    }
+
+    fn linear_consequence(&mut self,target:BranchId,rule:Rule)->R<Fact>{
+        let x=Poly::var(0);
+        let eq=Poly::f(x.clone()).sub(&Poly::f(Poly::one()).mul(&x));
+        Ok(self.push(Clause::new(1,vec![Lit::eq(eq)])?,target,rule))
+    }
+
+    /// f(a x²+b f(y)²)=c x f(x)+d y f(y); positive coefficients.
+    /// With z=f(0), f(bz²)=0 and hence y=bz² gives f(a x²)=c x f(x).
+    /// Thus z=0, f is odd. For r=sqrt(b/a), c r f(r f(y))=dy when
+    /// f(y)!=0. Thus f is injective on its nonzero support. If this
+    /// is nonempty, choose h=b f(y)² with f(h)!=0. On t>=0 we have
+    /// f(t+h)=f(t)+f(h), so f(t)=0 forces t=0 by injectivity there.
+    /// The formula for f(r f(y)) now gives surjectivity; every h>=0
+    /// occurs and oddness yields additivity. a f(x²)=c x f(x)
+    /// gives a=c at x=1, and polarization at x+1 gives linearity.
+    pub fn square_support(&mut self,target:BranchId,premise:Fact)->R<Fact>{
+        self.check_branch(target)?;
+        let cl=self.premise(premise,target)?;
+        if cl.nvars()!=2 || !cl.is_unit() || cl.lits()[0].rel()!=Rel::Eq {
+            return Err("二変数単位等式でない".into());
+        }
+        let p=cl.lits()[0].poly();
+        let pair=|q:&Poly,r:Poly,s:Poly|q.terms().len()==2 && q.terms().iter().all(
+            |(u,c)|c.is_positive() && (*u==r.terms()[0].0 || *u==s.terms()[0].0));
+        for (u,lam) in p.terms() {
+            let [(Atom::F(arg),1)]=u.factors() else {continue};
+            let rhs=Poly::f((**arg).clone()).sub(&p.scale(&(Q::one()/lam)));
+            for (i,j) in [(0,1),(1,0)] {
+                let (x,y)=(Poly::var(i),Poly::var(j));
+                let (fx,fy)=(Poly::f(x.clone()),Poly::f(y.clone()));
+                if pair(arg,x.pow(2),fy.pow(2)) && pair(&rhs,x.mul(&fx),y.mul(&fy)){
+                    return self.linear_consequence(target,Rule::SquareSupport{premise});
+                }
+            }
+        }
+        Err("平方支持の条件外".into())
+    }
+
+    /// f(W(x,y))=c W(y,x), c!=0. Write g=f/c, U=x+g(x).
+    /// W(x,y)=U(x)(a y+b f(y)+d)+p y+q f(y)+r, a!=bc.
+    /// Every output w of W satisfies g(g(w))=w. Thus U(w)=U(g(w));
+    /// W(w,y)=W(g(w),y), so also W(y,w)=W(y,g(w)). Subtraction gives
+    /// (w-g(w))*((a-bc)U(y)+p-qc)=0. Either U is constant or W is
+    /// symmetric. In the latter case subtract the symmetry identities
+    /// at y=1 and y=0: the coefficient of f(x) is a/c-b!=0 and
+    /// the other terms are affine in x, proving the same conclusion
+    /// (f affine). No division by any unknown function value.
+    pub fn graph_transpose(&mut self,target:BranchId,premise:Fact)->R<Fact>{
+        self.check_branch(target)?;
+        let cl=self.premise(premise,target)?;
+        if cl.nvars()!=2 || !cl.is_unit() || cl.lits()[0].rel()!=Rel::Eq {
+            return Err("二変数単位等式でない".into());
+        }
+        let poly=cl.lits()[0].poly();
+        for (m,lam) in poly.terms() {
+            let [(Atom::F(w),1)]=m.factors() else {continue};
+            if w.terms().len()<2 {continue;}
+            let v=w.subst_vars(&[Poly::var(1),Poly::var(0)]);
+            let rhs=Poly::f((**w).clone()).sub(&poly.scale(&(Q::one()/lam)));
+            if rhs.terms().len()!=v.terms().len() {continue;}
+            let c=&rhs.terms()[0].1/&v.terms()[0].1;
+            if rhs!=v.scale(&c) {continue;}
+            let coeff=|t:&Poly| w.terms().iter().find(|(u,_)|*u==t.terms()[0].0)
+                .map(|(_,k)|k.clone()).unwrap_or_else(Q::zero);
+            for (i,j) in [(0,1),(1,0)] {
+                let (x,y)=(Poly::var(i),Poly::var(j));
+                let (fx,fy)=(Poly::f(x.clone()),Poly::f(y.clone()));
+                let a=coeff(&x.mul(&y));
+                let b=coeff(&x.mul(&fy));
+                if a==&b*&c {continue;}
+                let u=x.add(&fx.scale(&(Q::one()/&c)));
+                let h=y.scale(&a).add(&fy.scale(&b)).add(&Poly::constant(coeff(&x)));
+                let candidate=u.mul(&h).add(&y.scale(&coeff(&y))).add(&fy.scale(&coeff(&fy)))
+                    .add(&Poly::constant(coeff(&Poly::one())));
+                if candidate!=**w {continue;}
+                let t=Poly::var(0);
+                let z=Poly::f(Poly::zero());
+                let eq=Poly::f(t.clone()).sub(&Poly::f(Poly::one()).sub(&z).mul(&t)).sub(&z);
+                let out=Clause::new(1,vec![Lit::eq(eq)])?;
+                return Ok(self.push(out,target,Rule::GraphTranspose{premise}));
+            }
+        }
+        Err("グラフ転置の条件外".into())
+    }
+
+    /// Two square slices on a ray. All coefficients below positive.
+    /// R: f(a x f(x)+b f(T))=c x²+T/b, T=k y^(2n) runs over [0,∞).
+    /// Write g=bf, A=a/b,C=bc. g(g(t))=t for t≥0. At x=g(0),t=0
+    /// obtain g(0)=0. At t=0 compare x=s≥0 and x=g(s):
+    /// g(s)²=s². If arbitrarily large s are fixed, C=A (evaluate
+    /// at x=s,t=0), and no t>0 can map to -t since the positive
+    /// argument A s²-t would have output A s²+t. Thus g fixes the
+    /// positive ray. Otherwise g(t)=-t on a positive tail and by
+    /// involution also on a negative tail. In either case take t
+    /// large for arbitrary x to get g(x)=±Cx/A for x!=0.
+    ///
+    /// T: f(a f(x)²+b x f(y))=c x²+f(kxy). z=f(0) gives f(az²)=z,
+    /// so replacing y=0 by az² forces z=0 (otherwise f constant).
+    /// f(a f(x)²)=cx², hence the image contains [0,∞). x=1/k
+    /// gives a line of slope m=k/b on a positive tail. Applying
+    /// f(a f(x)²)=cx² on that tail gives c=am³ and zero intercept.
+    /// Taking y large for fixed positive x now gives f(x)²=m²x²;
+    /// f is nonnegative on [0,∞) as a f(x)² covers it. Therefore
+    /// |f(x)|=m|x| everywhere. For x<0 set y=-a m² x/b >0; the
+    /// outer argument vanishes, giving f(-a m³ x²)=-cx².
+    pub fn ray_composition(&mut self,target:BranchId,premise:Fact)->R<Fact>{
+        self.check_branch(target)?;
+        let cl=self.premise(premise,target)?;
+        if cl.nvars()!=2 || !cl.is_unit() || cl.lits()[0].rel()!=Rel::Eq {
+            return Err("二変数単位等式でない".into());
+        }
+        let p=cl.lits()[0].poly();
+        let coef=|q:&Poly,v:&Poly|q.terms().iter().find(|(u,c)|*u==v.terms()[0].0&&c.is_positive()).map(|(_,c)|c.clone());
+        for (u,lam) in p.terms() {
+            let [(Atom::F(arg),1)]=u.factors() else {continue};
+            let rhs=Poly::f((**arg).clone()).sub(&p.scale(&(Q::one()/lam)));
+            if arg.terms().len()!=2 || rhs.terms().len()!=2 {continue;}
+            for (i,j) in [(0,1),(1,0)] {
+                let x=Poly::var(i);
+                let y=Poly::var(j);
+                let fx=Poly::f(x.clone());
+                let Some(c)=coef(&rhs,&x.pow(2)) else {continue};
+                let rest=rhs.sub(&x.pow(2).scale(&c));
+                if coef(arg,&x.mul(&fx)).is_some(){
+                    for (v,b) in arg.terms(){
+                        let [(Atom::F(t),1)]=v.factors() else {continue};
+                        let [(w,k)]=t.terms() else {continue};
+                        let [(Atom::Var(l),e)]=w.factors() else {continue};
+                        if *l==j && *e>0 && e%2==0 && b.is_positive() && k.is_positive() && rest.scale(b)==**t {
+                            return self.linear_consequence(target,Rule::RayComposition{premise,transport:false});
+                        }
+                    }
+                }
+                if coef(arg,&fx.pow(2)).is_some() && coef(arg,&x.mul(&Poly::f(y))).is_some() {
+                    let [(w,d)]=rest.terms() else {continue};
+                    let [(Atom::F(t),1)]=w.factors() else {continue};
+                    if d.is_one() && t.terms().len()==1 && coef(t,&Poly::var(0).mul(&Poly::var(1))).is_some(){
+                        return self.linear_consequence(target,Rule::RayComposition{premise,transport:true});
+                    }
+                }
+            }
+        }
+        Err("半直線合成の条件外".into())
+    }
+
+    /// Return the forced positive slope, not a proven fact. kxy is the
+    /// argument of the inner function, a,b,c,d,k>0. The supported triples
+    /// (input, output, balance condition) are:
+    /// A: a x²+b f(kxy), c x²+d f(x)f(y), m=c/a, d=bk
+    /// B: a x²+b f(x)f(y), c x²+d f(kxy), m=c/a, dk=bm²
+    /// C: a f(x)²+b f(kxy), c x²+d f(x)f(y), m=c/k, am²=k, d=bk.
+    pub fn signed_slope(&self, target:BranchId, premise:Fact) -> R<Q> {
+        self.check_branch(target)?;
+        let cl=self.premise(premise,target)?;
+        if cl.nvars()!=2 || !cl.is_unit() || cl.lits()[0].rel()!=Rel::Eq {
+            return Err("二変数単位等式でない".into());
+        }
+        let p=cl.lits()[0].poly();
+        let coef=|v:&Poly,w:&Poly| v.terms().iter()
+            .find(|(m,c)| *m==w.terms()[0].0 && c.is_positive()).map(|(_,c)|c.clone());
+        let xy=Poly::var(0).mul(&Poly::var(1));
+        let prod=Poly::f(Poly::var(0)).mul(&Poly::f(Poly::var(1)));
+        for (term,lam) in p.terms() {
+            let [(Atom::F(arg),1)]=term.factors() else {continue};
+            let rhs=Poly::f((**arg).clone()).sub(&p.scale(&(Q::one()/lam)));
+            if arg.terms().len()!=2 || rhs.terms().len()!=2 {continue;}
+            for (u,_) in arg.terms().iter().chain(rhs.terms()) {
+                let [(Atom::F(t),1)]=u.factors() else {continue};
+                if t.terms().len()!=1 {continue;}
+                let Some(k)=coef(t,&xy) else {continue};
+                let ft=Poly::f((**t).clone());
+                for i in 0..2 {
+                    let sq=Poly::var(i).pow(2);
+                    let Some(c)=coef(&rhs,&sq) else {continue};
+                    if let (Some(b),Some(d))=(coef(arg,&ft),coef(&rhs,&prod)) {
+                        if d!=b*&k {continue;}
+                        if let Some(a)=coef(arg,&sq) {return Ok(c/a);}
+                        if let Some(a)=coef(arg,&Poly::f(Poly::var(i)).pow(2)) {
+                            let m=c/&k;
+                            if a*&m*&m==k {return Ok(m);}
+                        }
+                    } else if let (Some(a),Some(b),Some(d))=
+                        (coef(arg,&sq),coef(arg,&prod),coef(&rhs,&ft)) {
+                        let m=c/a;
+                        if d*&k==b*&m*&m {return Ok(m);}
+                    }
+                }
+            }
+        }
+        Err("半直線の積の条件外".into())
+    }
+
+    /// A,C: x=0 implies f(0)=0 by nonconstancy. In B, if f(0)≠0,
+    /// y=0 gives a positive tail in the image. Thus x=0 gives the
+    /// constant d f(0) on a tail with sign f(0). For positive f(0) use
+    /// large positive x,y to contradict the c x² term. For negative f(0)
+    /// fix two large negative x of distinct magnitudes and take y>0 with
+    /// arbitrarily large f(y): both kxy and the outer argument are in the
+    /// constant tail for both x, again impossible.
+    ///
+    /// A,B: y=0 gives f(t)=mt on t≥0. C: f(a f(x)²)=cx², so f maps
+    /// [0,∞) onto itself bijectively (first onto at least that ray,
+    /// then a f(x)² covers it). For each x>0 let y range over that ray:
+    /// f maps [a f(x)²,∞) onto [cx²,∞), so is increasing on the ray.
+    /// g(t)=a f(t)² satisfies g(g(t))=k³ t⁴; hence g(1/k)=1/k.
+    /// x=1/k gives f(t)=mt for t≥1/k. For any y>0 take x large
+    /// so x,kxy and the outer argument are all there, giving f(y)=my.
+    ///
+    /// A,C: negative pairs now give f(x)f(y)=m²xy (in C compare ±x
+    /// in f(a f(x)²)=cx² first). B: x=y negative gives f(x)²=m²x².
+    /// For any negative pair, the absolute value of the left side
+    /// equals the positive right side only with matching slope signs.
+    /// Thus f(-1) distinguishes the two possible global formulas.
+    pub fn signed_ray(&mut self,target:BranchId,premise:Fact,sign:Fact)->R<Vec<Fact>> {
+        let m=self.signed_slope(target,premise)?;
+        let z=Poly::f(Poly::int(-1)).add(&Poly::constant(m.clone()));
+        let h=self.premise(sign,target)?;
+        let x=Poly::var(0);
+        let fx=Poly::f(x.clone());
+        let line=fx.sub(&x.scale(&m));
+        let clauses=if *h==Clause::new(0,vec![Lit::eq(z.clone())])? {
+            vec![Clause::new(1,vec![Lit::eq(line)])?]
+        } else if *h==Clause::new(0,vec![Lit::ne(z)])? {
+            vec![
+                Clause::new(1,vec![Lit::ge(x.clone()),Lit::eq(fx.add(&x.scale(&m)))])?,
+                Clause::new(0,vec![Lit::eq(Poly::f(Poly::zero()))])?,
+                Clause::new(1,vec![Lit::ge(x.neg()),Lit::eq(line)])?,
+            ]
+        } else {return Err("負側の傾きを決める前提でない".into());};
+        Ok(clauses.into_iter().map(|c|self.push(c,target,Rule::SignedRay{premise,sign})).collect())
+    }
+
+    /// f(G(x)+b f(P(x)y))=c f(x)+d x f(y) for nonconstant G and
+    /// P(1)=1. As for AffineImage, a proper nonsingleton image forces
+    /// c f(x)=p(1−dx) for all x≠0. The image is infinite by the
+    /// arbitrary nonzero slopes; hence p≠0. Since it omits p and
+    /// contains every value except possibly p/c, c=1. Fix any x≠0
+    /// with P(x)≠0. Substitute that affine formula for all but finitely
+    /// many y. Comparing constant terms gives G(x)+bp=0, impossible
+    /// for a nonconstant polynomial. Thus unless constant, f is onto,
+    /// and x=1 gives an affine identity on the entire real line.
+    pub fn affine_transport(&mut self,target:BranchId,premise:Fact)->R<Fact>{
+        self.check_branch(target)?;
+        let cl=self.premise(premise,target)?;
+        if cl.nvars()!=2 || !cl.is_unit() || cl.lits()[0].rel()!=Rel::Eq
+            || !Self::transport_form(cl.lits()[0].poly()) {
+            return Err("積による像変換の条件外".into());
+        }
+        let x=Poly::var(0);
+        let z=Poly::f(Poly::zero());
+        let eq=Poly::f(x.clone()).sub(&Poly::f(Poly::one()).sub(&z).mul(&x)).sub(&z);
+        let c=Clause::new(1,vec![Lit::eq(eq)])?;
+        Ok(self.push(c,target,Rule::AffineTransport{premise}))
+    }
+
+    fn transport_form(p:&Poly)->bool{
+        for (m,lam) in p.terms(){
+            let [(Atom::F(arg),1)]=m.factors() else {continue};
+            let rhs=Poly::f((**arg).clone()).sub(&p.scale(&(Q::one()/lam)));
+            if rhs.terms().len()!=2 {continue;}
+            for (i,j) in [(0,1),(1,0)] {
+                let x=Poly::var(i);
+                let y=Poly::var(j);
+                let fx=Poly::f(x.clone());
+                let v=x.mul(&Poly::f(y.clone()));
+                if !rhs.terms().iter().all(|(u,_)|*u==fx.terms()[0].0 || *u==v.terms()[0].0){continue;}
+                for (u,b) in arg.terms(){
+                    let [(Atom::F(t),1)]=u.factors() else {continue};
+                    let g=arg.sub(&Poly::f((**t).clone()).scale(b));
+                    if g.has_f() || g.has_inv() || !g.consts().is_empty()
+                        || !g.vars().contains(&i) || g.vars().contains(&j)
+                        || t.has_f() || t.has_inv() || !t.consts().is_empty() {continue;}
+                    let mut sub=vec![Poly::one();2];
+                    sub[j as usize]=y.clone();
+                    if t.subst_vars(&sub)==y && t.terms().iter().all(|(q,_)|
+                        q.factors().iter().any(|(a,e)| *a==Atom::Var(j) && *e==1))
+                    {return true;}
+                }
+            }
+        }
+        false
+    }
+
+
     fn punctured_form(p:&Poly) -> bool {
         let pair=|q:&Poly,a:&Poly,b:&Poly| {
             q.terms().len()==2 && q.terms().iter().all(|(m,_)| {
@@ -1811,6 +2262,7 @@ impl Kernel {
         if !concl.complete {
             return Err("補題が完全解決していない".into());
         }
+        if lemma.range.is_some() { return Err("根専用の全解証明は補題にできない".into()); }
         if !concl.pw_families.is_empty() {
             return Err("区分的な解をもつ補題は扱わない".into());
         }
@@ -2095,14 +2547,42 @@ impl Kernel {
         Ok(())
     }
 
+    /// Root-only terminal certificate. No candidate supplied by the caller;
+    /// a full identity match proves the classification in both directions.
+    /// Ordinary polynomial members also pass the independent substitution
+    /// checker. Non-polynomial members are recorded in range_form() only.
+    pub fn classify_range(&mut self)->R<&'static str>{
+        use crate::RangeForm::*;
+        let form=crate::range::classify(&self.lhs,&self.rhs)
+            .ok_or("像の分類定理の前提外")?;
+        let x=Poly::var(0);
+        let zero=Poly::zero();
+        let polys=match &form {
+            EvenShift{roots,..}|SquareShift{roots,..}|SlicePair{roots,..}|Character{roots,..}=>roots.iter().map(|t|x.scale(t)).collect(),
+            Orbit{a,b,c,d,..}=>if b*c*c==a*a*d {vec![zero,x.scale(&(c/a))]}else{vec![zero]},
+            UpperRay{scale,..}=>vec![x.scale(scale)],
+            Multiplier{a,b}=>vec![zero.clone(),x.scale(&(b/a)).add(&Poly::f(zero))],
+            Idempotent{a}=>vec![zero,x.scale(&a.recip())],
+        };
+        let families=polys.iter().map(|g|self.verify_solution(g)).collect::<R<Vec<_>>>()?;
+        let name=form.name();
+        self.range=Some((form,families));
+        Ok(name)
+    }
+    pub fn range_form(&self)->Option<&crate::RangeForm>{self.range.as_ref().map(|v|&v.0)}
+
     /// 証明木全体の結論。すべての葉が閉じているか解の形が確定していれば complete。
     pub fn conclude(&self) -> Conclusion {
+        if let Some((_,families))=&self.range {
+            return Conclusion{complete:true, families:families.clone(), pw_families:vec![],
+                add_families:vec![],open_leaves:vec![],range_form:self.range_form().cloned()};
+        }
         let mut families: Vec<Family> = Vec::new();
         let mut pw: Vec<PwFamily> = Vec::new();
         let mut add: Vec<AddFamily> = Vec::new();
         let mut open = Vec::new();
         self.collect(ROOT, &mut families, &mut pw, &mut add, &mut open);
-        Conclusion { complete: open.is_empty(), families, pw_families: pw, add_families: add, open_leaves: open }
+        Conclusion { range_form:None, complete: open.is_empty(), families, pw_families: pw, add_families: add, open_leaves: open }
     }
 
     fn collect(&self, b: BranchId, fams: &mut Vec<Family>, pw: &mut Vec<PwFamily>, add: &mut Vec<AddFamily>, open: &mut Vec<BranchId>) {
@@ -2328,6 +2808,10 @@ impl Kernel {
             let c = self.premise(*f, b)?.clone();
             let (lo, hi) = fam.interval(i);
             let point = i % 2 == 1;
+            // The value at this point is a free parameter, not a
+            // constraint. Choose it to be f(0) for this branch. The
+            // converse has already been verified for EVERY parameter.
+            if point && fam.free_origin() { continue; }
             if c.nvars() > 1 {
                 return Err("事実の変数が多すぎる".into());
             }

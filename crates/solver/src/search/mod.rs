@@ -68,8 +68,45 @@ impl Searcher {
     }
 
     pub fn solve_root(&mut self) -> Res<()> {
+        if let Ok(name)=self.e.k.classify_range(){
+            self.bump(name);
+            return Ok(());
+        }
         let mut st = BState::new(fe_kernel::ROOT);
         let ax = self.e.k.axiom();
+        if let Ok(r)=self.e.k.mixed_slope(st.b,ax) {
+            let k=&mut self.e.k;
+            let g=x().scale(&r).add(&Poly::f(Poly::zero()));
+            let z=Poly::zero();
+            if let (Ok(line),Ok(point))=(k.verify_solution(&g),
+                k.verify_piecewise(vec![Q::zero()],vec![z.clone(),Poly::cnst(1000),z])) {
+                let split=fe_kernel::Clause::new(1,vec![Lit::eq(x()),Lit::eq(Poly::f(x()))])?;
+                let (b,h,c,v,ids)=k.split_em(st.b,split)?;
+                k.mark_piecewise(b,vec![h;3],point)?;
+                let l=k.mixed_shift(c,ax,[v[0],v[1]],ids[0])?;
+                k.mark_solution(c,l,line)?;
+                self.bump("mixed_shift");
+                return Ok(());
+            }
+        }
+        // First verify BOTH converse directions independently. Only then
+        // split on a closed proposition; the kernel checks each leaf.
+        if let Ok(m)=self.e.k.signed_slope(st.b,ax) {
+            let g=x().scale(&m);
+            let k=&mut self.e.k;
+            if let (Ok(line),Ok(abs))=(k.verify_solution(&g),
+                k.verify_piecewise(vec![Q::zero()],vec![g.neg(),Poly::zero(),g.clone()])) {
+                let z=Poly::f(Poly::int(-1)).add(&Poly::constant(m));
+                let split=fe_kernel::Clause::new(0,vec![Lit::eq(z)])?;
+                let (b,h,c,v,_)=k.split_em(st.b,split)?;
+                let l=k.signed_ray(b,ax,h)?;
+                let a=k.signed_ray(c,ax,v[0])?;
+                k.mark_solution(b,l[0],line)?;
+                k.mark_piecewise(c,a,abs)?;
+                self.bump("signed_ray");
+                return Ok(());
+            }
+        }
         match self.e.add_fact(&mut st, ax) {
             Ok(_) => {}
             Err(m) if m == TIMEOUT => {

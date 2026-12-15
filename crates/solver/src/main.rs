@@ -128,6 +128,9 @@ fn real_main() -> i32 {
                         .map(|f| json_str(&fe_render::fmt_family(f))),
                 );
                 fams.extend(out.pw_families.iter().map(|f| json_str(&fe_render::fmt_pw(f))));
+                if let Some(form)=out.kernel.range_form(){
+                    fams=fe_render::fmt_range(form).iter().map(|s|json_str(s)).collect();
+                }
                 let mut found: Vec<String> = out.add_found.iter().map(|f| json_str(&fe_render::fmt_add_family(f))).collect();
                 if out.add_found.is_none() {
                     found.extend(out.arb_found.iter().map(|f| json_str(&fe_render::fmt_arb(f))));
