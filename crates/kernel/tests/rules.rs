@@ -1667,3 +1667,286 @@ fn even_shift_checks() {
         assert!(k.range_form().is_none());
     }
 }
+
+#[test]
+fn ray_quotient_checks() {
+    let make = |p: Poly, u: Poly, n: u32, h: i64, a: i64, k: i64, b: i64| {
+        (f(p.pow(n).scale(&q(h)).add(&f(u.pow(n).scale(&q(k))).scale(&q(a)))),
+         p.pow(n-1).mul(&f(p.clone())).scale(&q(h)).add(&f(u).pow(n).scale(&q(b))))
+    };
+    let (l,r)=make(y(),x(),4,3,2,-6,-3);
+    let mut kernel=Kernel::new(l.clone(),r.clone()).unwrap();
+    assert_eq!(kernel.classify_range().unwrap(),"ray_quotient");
+    let sol=kernel.conclude();
+    assert!(sol.complete);
+    assert_eq!(sol.families.len(),3);
+    for m in [-2,0,2] {
+        assert!(sol.families.iter().any(|g|g.g()==&x().scale(&q(m))));
+    }
+    for (lhs,rhs) in [
+        make(x(),y(),3,3,2,-6,-3), make(x(),x(),4,3,2,-6,-3),
+        make(x().pow(2),y(),4,3,2,-6,-3), make(x(),y().pow(2),4,3,2,-6,-3),
+        make(x(),y(),4,-3,2,-6,-3), make(x(),y(),4,3,2,-6,-6),
+        make(x(),y(),4,3,2,0,-3), make(x().add(&y()),y(),4,3,2,-6,-3),
+        (l.clone(),r.add(&c(1))), (l.clone(),r.add(&y().pow(3).mul(&f(y())))),
+        (l.add(&f(y())),r.clone()),
+    ] {
+        let mut k=Kernel::new(lhs,rhs).unwrap();
+        assert!(k.classify_range().is_err());
+        assert!(k.range_form().is_none());
+    }
+}
+
+#[test]
+fn image_pivot_checks() {
+    let u=f(x());
+    let v=f(y());
+    let z=x().mul(&y());
+    let lhs=u.mul(&u.add(&v)).scale(&q(3));
+    let rhs=x().mul(&u).scale(&q(12)).add(&f(z.scale(&q(12))));
+    let delta=x().mul(&y()).mul(&x().scale(&q(12)).pow(2).sub(&c(1)))
+        .mul(&y().scale(&q(12)).sub(&c(1)));
+    let e=delta.mul(&u);
+    for (a,b,slopes) in [
+        (lhs.clone(),rhs.clone(),vec![0,-2,2]),
+        (lhs.add(&e),rhs.add(&e.scale(&q(2))),vec![0,2]),
+        (lhs.clone(),rhs.add(&e),vec![0]),
+        (lhs.neg(),rhs.clone(),vec![0]),
+    ] {
+        let mut k=Kernel::new(f(a),b).unwrap();
+        assert_eq!(k.classify_range().unwrap(),"image_pivot");
+        let sol=k.conclude();
+        assert!(sol.complete);
+        assert_eq!(sol.families.len(),slopes.len());
+        for m in slopes {
+            assert!(sol.families.iter().any(|g|g.g()==&x().scale(&q(m))));
+        }
+    }
+    for (a,b) in [
+        (lhs.clone(),rhs.add(&delta)), // missing f(x) factor
+        (lhs.clone(),rhs.add(&e.mul(&f(z.clone())))), // unsupported atom
+        (lhs.clone(),rhs.add(&u.mul(&z))), // fails pivot
+        (lhs.add(&u.pow(2)),rhs.clone()),
+        (lhs.clone(),rhs.add(&f(z))),
+        (lhs.scale(&qf(2,3)),rhs.clone()), // irrational slope
+        (lhs.clone(),rhs.add(&x().mul(&u))),
+        (lhs.clone(),rhs.sub(&v)),
+    ] {
+        let mut k=Kernel::new(f(a),b).unwrap();
+        assert!(k.classify_range().is_err());
+        assert!(k.range_form().is_none());
+    }
+}
+
+#[test]
+fn square_commute_checks() {
+    let make = |p:Poly,s:Poly,b:i64,cross:i64,h:i64,k:i64|{
+        let fp=f(p.clone());
+        (f(p.mul(&fp).scale(&q(b)).add(&fp.mul(&f(s.clone())).scale(&q(cross)))),
+         fp.pow(2).scale(&q(h)).add(&f(p.mul(&s).scale(&q(k)))))
+    };
+    for (h,n) in [(-6,3),(-9,1)] {
+        let (l,r)=make(y().add(&c(7)),x().pow(3),-6,3,h,12);
+        let mut kernel=Kernel::new(l,r).unwrap();
+        assert_eq!(kernel.classify_range().unwrap(),"square_commute");
+        let sol=kernel.conclude();
+        assert!(sol.complete);
+        assert_eq!(sol.families.len(),n);
+        if n==3 {
+            for m in [-2,0,2] {
+                assert!(sol.families.iter().any(|g|g.g()==&x().scale(&q(m))));
+            }
+        }
+    }
+    let (l,r)=make(x(),y(),6,3,6,12);
+    for (a,b) in [
+        make(x(),y(),6,3,5,12), make(x(),y(),6,3,6,11),
+        make(x(),y(),6,4,6,12), make(x(),y(),6,3,-6,12),
+        make(x(),x(),6,3,6,12), make(x().pow(2),y(),6,3,6,12),
+        make(x(),y().pow(2),6,3,6,12),make(x(),x().add(&y()),6,3,6,12),
+        (l.add(&x()),r.clone()), (l,r.add(&c(1))),
+    ] {
+        let mut kernel=Kernel::new(a,b).unwrap();
+        assert!(kernel.classify_range().is_err());
+        assert!(kernel.range_form().is_none());
+    }
+}
+
+#[test]
+fn reciprocal_checks() {
+    let pair = |x: Poly,y: Poly,k:i64,a:i64,b:i64| {
+        let gx=f(x.clone()).add(&c(3));
+        let gy=f(y.clone()).add(&c(3));
+        (f(c(5).add(&gx.mul(&gy).scale(&q(k)))).add(&c(3)),
+        x.sub(&c(5)).mul(&gy).scale(&q(a)).add(&y.sub(&c(5)).mul(&gx).scale(&q(b))))
+    };
+    for (k,a,b,n) in [(2,4,4,3),(-2,4,4,1),(3,7,5,3),(7,-4,4,1)] {
+        let (l,r)=pair(y().pow(3),x().add(&c(1)),k,a,b);
+        let mut kernel=Kernel::new(l,r).unwrap();
+        assert_eq!(kernel.classify_range().unwrap(),"reciprocal");
+        let sol=kernel.conclude();
+        assert!(sol.complete);
+        assert_eq!(sol.families.len(),n);
+        if n==3 {
+            for m in [-2,0,2] {
+                let g=x().sub(&c(5)).scale(&q(m)).sub(&c(3));
+                assert!(sol.families.iter().any(|family|family.g()==&g));
+            }
+        }
+    }
+    let (l,r)=pair(x(),y(),2,4,4);
+    for (left,right) in [
+        pair(x().pow(2),y(),2,4,4),pair(x(),y().pow(2),2,4,4),
+        pair(x(),x().pow(3),2,4,4),pair(x().add(&y()),y(),2,4,4),
+        pair(x(),y(),3,4,4),pair(x(),y(),2,0,8),
+        (l.add(&x()),r.clone()),(l.clone(),r.add(&f(x()))),(l,r.add(&c(1))),
+    ] {
+        let mut kernel=Kernel::new(left,right).unwrap();
+        assert!(kernel.classify_range().is_err());
+        assert!(kernel.range_form().is_none());
+    }
+}
+
+#[test]
+fn graph_pair_checks() {
+    fn pair(x:Poly,y:Poly,a:i64,b:i64,k:i64,d:i64)->(Poly,Poly) {
+        let p=f(x.clone()).add(&c(7));
+        let r=f(y.clone()).add(&c(7));
+        let s=x.sub(&c(3));
+        let t=y.sub(&c(3));
+        let arg=s.mul(&r).scale(&q(a)).add(&t.mul(&p).scale(&q(b))).add(&c(3));
+        (f(arg).add(&c(7)),s.mul(&t).scale(&q(k)).add(&p.mul(&r).scale(&q(d))))
+    }
+    for (a,b,k,d,n) in [(2,5,28,0,2),(2,-2,8,0,0),(2,-2,-12,3,2),(3,3,7,6,0),(3,3,-9,1,0)] {
+        let (l,r)=pair(x().pow(3).add(&x()),y().add(&c(5)),a,b,k,d);
+        let mut kernel=Kernel::new(r.scale(&q(-3)),l.scale(&q(-3))).unwrap();
+        assert_eq!(kernel.classify_range().unwrap(),"graph_pair");
+        let sol=kernel.conclude();
+        assert!(sol.complete);
+        assert_eq!(sol.families.len(),n);
+        if n==2 {
+            for m in [-2,2] {
+                let g=x().sub(&c(3)).scale(&q(m)).sub(&c(7));
+                assert!(sol.families.iter().any(|family|family.g()==&g));
+            }
+        }
+    }
+    let (l,r)=pair(x(),y(),2,5,28,0);
+    for (left,right) in [
+        pair(x().pow(2),y(),2,5,28,0),pair(x(),y().pow(2),2,5,28,0),
+        pair(x(),x().pow(3),2,5,28,0),pair(x().add(&y()),y(),2,5,28,0),
+        pair(x(),y(),2,5,24,1),pair(x(),y(),2,2,8,2),pair(x(),y(),2,-2,8,-2),
+        pair(x(),y(),2,5,14,0),pair(x(),y(),2,5,0,0),
+        (l.add(&x()),r.clone()),(l.clone(),r.add(&f(x()))),(l,r.add(&c(1))),
+    ] {
+        let mut kernel=Kernel::new(left,right).unwrap();
+        assert!(kernel.classify_range().is_err());
+        assert!(kernel.range_form().is_none());
+    }
+}
+
+#[test]
+fn image_group_range_and_guards() {
+    let x=x(); let y=y();
+    let fx=f(x.clone());
+    let xy=f(x.mul(&y));
+    let rhs=x.mul(&fx.add(&f(y.clone())));
+    let lhs=f(fx.pow(2).add(&xy));
+    let mut k=Kernel::new(lhs.clone(),rhs.clone()).unwrap();
+    assert_eq!(k.classify_range().unwrap(),"image_group");
+    let s=k.conclude();
+    assert!(s.complete);
+    assert_eq!(s.families.len(),3);
+    for g in [c(0),x.clone(),x.sub(&c(2))] {
+        assert!(s.families.iter().any(|r|r.g()==&g));
+    }
+    // A fourth power, swapped variables, sign change and cubic parameter.
+    let t=x.pow(3).sub(&x);
+    let l=f(y.pow(4).add(&f(y.mul(&t)).scale(&q(-3))));
+    let r=y.pow(4).scale(&q(-2)).add(&y.mul(&f(t)).scale(&q(6)));
+    let mut k=Kernel::new(r,l).unwrap();
+    assert_eq!(k.classify_range().unwrap(),"image_group");
+    assert_eq!(k.conclude().families.len(),1);
+    for (l,r) in [
+        (f(xy.add(&y)),rhs.clone()),
+        (lhs.clone(),x.pow(2).mul(&f(y.clone())).add(&x.mul(&fx))),
+        (f(fx.pow(2).add(&f(x.mul(&y.pow(2))))),x.mul(&fx.add(&f(y.pow(2))))),
+        (lhs.clone(),rhs.add(&c(1))),
+        (lhs.clone(),x.mul(&f(y.clone())).add(&fx.pow(3))),
+        (lhs,x.mul(&f(y)).add(&f(x.pow(3)))),
+    ] {
+        let mut k=Kernel::new(l,r).unwrap();
+        assert!(k.classify_range().is_err());
+        assert!(k.range_form().is_none());
+    }
+}
+
+#[test]
+fn ray_difference_slices_and_guards() {
+    let t=x().mul(&y().pow(3)).add(&y());
+    let a=x().pow(2).scale(&q(3));
+    let g=x().mul(&f(x())).scale(&q(3));
+    let l=f(a.add(&f(t.clone()).scale(&q(2))));
+    let r=g.sub(&f(t.clone()).scale(&q(5)));
+    let mut k=Kernel::new(r.clone(),l.clone()).unwrap();
+    assert_eq!(k.classify_range().unwrap(),"ray_difference");
+    let out=k.conclude();
+    assert!(out.complete && out.families.len()==2);
+    assert!(out.families.iter().any(|fam|fam.g()==&x().scale(&qf(-5,2))));
+    let bad=x().mul(&y()).add(&c(1));
+    let even=y().pow(2).add(&c(1));
+    for (left,right) in [
+        (l.clone(),r.add(&c(1))),
+        (l,r.add(&x().mul(&f(x())))),
+        (f(a.add(&bad.mul(&f(bad.clone())))),g.add(&bad.mul(&f(bad.clone())))),
+        (f(a.add(&f(even.clone()))),g.add(&f(even))),
+        (f(a.add(&f(t.clone()))),g.add(&f(t.add(&c(1))))),
+    ] {
+        let mut k=Kernel::new(left,right).unwrap();
+        assert!(k.classify_range().is_err());
+        assert!(!k.conclude().complete);
+    }
+}
+
+#[test]
+fn pencil_and_inverse_guards() {
+    let t=y().pow(3).sub(&y());
+    let w=x().add(&f(x()));
+    let u=x().pow(2);
+    let v=x().mul(&f(x()));
+    let l=f(u.add(&w.mul(&f(t.clone()))));
+    let r=v.add(&x().mul(&f(t.clone())).scale(&q(6)));
+    let mut k=Kernel::new(r.clone(),l.clone()).unwrap();
+    assert_eq!(k.classify_range().unwrap(),"image_pencil");
+    assert!(k.conclude().complete);
+    assert_eq!(k.conclude().families.len(),3);
+    for m in [0,2,-3] {
+        assert!(k.conclude().families.iter().any(|s|s.g()==&x().scale(&q(m))));
+    }
+    let p=x().mul(&t);
+    let a=v.sub(&x().scale(&q(4)));
+    let b=u.scale(&q(9));
+    let mut k=Kernel::new(f(a.add(&p)),b.add(&f(p.clone()))).unwrap();
+    assert_eq!(k.classify_range().unwrap(),"polarized");
+    assert_eq!(k.conclude().families.len(),2);
+    for m in [3,-3] {
+        assert!(k.conclude().families.iter().any(|s|s.g()==&x().scale(&q(m)).add(&c(4))));
+    }
+    let mut k=Kernel::new(f(a.add(&p)),f(p.clone()).sub(&b)).unwrap();
+    assert_eq!(k.classify_range().unwrap(),"polarized");
+    assert!(k.conclude().complete && k.conclude().families.is_empty());
+    for (lhs,rhs) in [
+        (l.clone(),r.add(&y())),
+        (f(u.add(&w.mul(&f(y().pow(2))))),v.add(&x().mul(&f(y().pow(2))).scale(&q(6)))),
+        (f(u.add(&w.mul(&f(t.add(&c(1)))))),r.clone()),
+        (l,v.add(&x().mul(&f(t)).scale(&q(3)))),
+        (f(a.add(&p)),b.add(&f(p.add(&c(1))))),
+        (f(a.add(&p.pow(2))),b.add(&f(p.pow(2)))),
+        (f(a.add(&p)),u.scale(&q(2)).add(&f(p.clone()))),
+        (f(a.add(&p)),b.add(&f(p).scale(&q(2)))),
+    ] {
+        let mut k=Kernel::new(lhs,rhs).unwrap();
+        assert!(k.classify_range().is_err());
+        assert!(!k.conclude().complete);
+    }
+}

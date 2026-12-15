@@ -334,7 +334,26 @@ fn tactic_reciprocal_substitution() {
         assert_eq!(got, vec!["0".to_string(), "x".to_string()], "{}", eq);
         check_families(eq, &l, &r, &out);
         if need_recip {
-            let used = out.stats.iter().find(|(k, _)| k == "recip_subst").map_or(0, |(_, v)| *v);
+            // Also exercise the original branch search independently of
+            // the new root certificate, which now preempts this tactic.
+            let _guard = SOLVE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+            let k=Kernel::new(l.clone(),r.clone()).unwrap();
+            let ax=k.axiom();
+            let end=std::time::Instant::now()+Duration::from_secs(120);
+            let mut e=fe_solver::engine::Engine::new(k,end);
+            e.size_cap=(2*fe_solver::order::poly_size(e.k.clause(ax).lits()[0].poly())).max(60);
+            let mut s=fe_solver::search::Searcher::new(e);
+            s.width=2.0;
+            let mut st=fe_solver::engine::BState::new(fe_kernel::ROOT);
+            s.e.add_fact(&mut st,ax).unwrap();
+            s.solve_branch(st,0).unwrap();
+            s.retry_timeouts(end).unwrap();
+            let conclusion=s.e.k.conclude();
+            assert!(conclusion.complete);
+            let mut direct:Vec<_>=conclusion.families.iter().map(|f|f.template().to_string()).collect();
+            direct.sort();
+            assert_eq!(direct,got);
+            let used = s.stats.get("recip_subst").copied().unwrap_or(0);
             assert!(used > 0, "{}: 逆数の代入を使っていない", eq);
         }
     }
@@ -641,7 +660,15 @@ fn tactic_affine_image() {
     ] {
         let (l,r,out) = run(eq,3);
         assert_eq!(out.status,"complete","{eq}");
-        assert!(out.stats.iter().any(|(k,n)| k=="affine_image" && *n>0),"{eq}");
+        // 根で像の完全分類が先に発火する場合にも旧規則を独立に検証。
+        let mut legacy=Kernel::new(l.clone(),r.clone()).unwrap();
+        legacy.affine_image(fe_kernel::ROOT,legacy.axiom()).unwrap();
+        if out.stats.iter().any(|(k,n)| k=="image_pencil" && *n>0) {
+            assert_eq!(legacy.classify_range().unwrap(),"image_pencil");
+            assert_eq!(legacy.range_form(),out.kernel.range_form());
+        } else {
+            assert!(out.stats.iter().any(|(k,n)| k=="affine_image" && *n>0),"{eq}");
+        }
         assert!(out.families.iter().any(|f| f.template()==&Poly::var(0)),"{eq}");
         check_families(eq,&l,&r,&out);
     }
@@ -981,6 +1008,153 @@ fn tactic_even_shift() {
         assert_eq!(out.kernel.range_form().unwrap().name(),"even_shift");
         assert_eq!(out.kernel.conclude().families.len(),3);
         assert!(fe_solver::solve::report(&out).contains("稠密"));
+        check_families(eq,&l,&r,&out);
+    }
+}
+
+#[test]
+fn tactic_ray_quotient_outside_corpus() {
+    for (eq,n) in [
+        ("f(3*y^2-2*f(-4*x^2))=3*y*f(y)+8*f(x)^2",1),
+        ("f(5*x^4+2*f(-6*y^4))=5*x^3*f(x)-3*f(y)^4",3),
+        ("f(2*(x+1)^6+3*f(2*(y-1)^6))=2*(x+1)^5*f(x+1)-6*f(y-1)^6",1),
+    ] {
+        let (l,r,out)=run(eq,2);
+        assert_eq!(out.status,"complete","{eq}");
+        let mut fresh=Kernel::new(l.clone(),r.clone()).unwrap();
+        assert_eq!(fresh.classify_range().unwrap(),"ray_quotient");
+        assert_eq!(fresh.range_form(),out.kernel.range_form());
+        assert_eq!(fresh.conclude().families.len(),n);
+        assert!(fe_solver::solve::report(&out).contains("【検算】"));
+        check_families(eq,&l,&r,&out);
+    }
+}
+
+#[test]
+fn tactic_image_pivot_outside_corpus() {
+    for (eq,n) in [
+        ("f(-3*f(y)^2-3*f(y)*f(x))=-27*y*f(y)+f(-27*x*y)",3),
+        ("2*f(8*f(x)*(f(x)+f(y)))=4*x*f(x)+2*f(2*x*y)",3),
+        ("f(5*f(y)*(f(y)+f(x)))=f(-7*x*y)-7*y*f(y)",1),
+        ("f(2*f(x)*(f(x)+f(y)))=8*x*f(x)+f(8*x*y)+x*y*f(x)*(64*x^2-1)*(8*y-1)",1),
+    ] {
+        let (l,r,out)=run(eq,2);
+        assert_eq!(out.status,"complete","{eq}");
+        let mut fresh=Kernel::new(l.clone(),r.clone()).unwrap();
+        assert_eq!(fresh.classify_range().unwrap(),"image_pivot");
+        assert_eq!(fresh.range_form(),out.kernel.range_form());
+        assert_eq!(fresh.conclude().families.len(),n);
+        assert!(fe_solver::solve::report(&out).contains("【検算】"));
+        check_families(eq,&l,&r,&out);
+    }
+}
+
+#[test]
+fn tactic_square_commute_outside_corpus() {
+    for (eq,n) in [
+        ("f(6*y*f(y)+3*f(y)*f(x))=6*f(y)^2+f(12*x*y)",3),
+        ("f(-6*x*f(x)+3*f(x)*f(y))=-7*f(x)^2+f(12*x*y)",1),
+        ("f(4*(x+2)*f(x+2)-8*f(x+2)*f(y^3))=4*f(x+2)^2+f(-2*(x+2)*y^3)",3),
+    ] {
+        let (l,r,out)=run(eq,2);
+        assert_eq!(out.status,"complete","{eq}");
+        let mut fresh=Kernel::new(l.clone(),r.clone()).unwrap();
+        assert_eq!(fresh.classify_range().unwrap(),"square_commute");
+        assert_eq!(fresh.range_form(),out.kernel.range_form());
+        assert_eq!(fresh.conclude().families.len(),n);
+        assert!(fe_solver::solve::report(&out).contains("【検算】"));
+        check_families(eq,&l,&r,&out);
+    }
+}
+
+#[test]
+fn tactic_reciprocal_outside_corpus() {
+    for (eq,n) in [
+        ("f(2*f(y)*f(x))=4*y*f(x)+4*x*f(y)",3),
+        ("f(-3*f(x)*f(y))=5*y*f(x)+5*x*f(y)",1),
+        ("f(3*(f(y^3)+2)*(f(x+7)+2)+5)+2=5*(y^3-5)*(f(x+7)+2)+7*(x+2)*(f(y^3)+2)",3),
+        ("f(3*(f(x)+2)*(f(y)+2)+5)+2=5*(x-5)*(f(y)+2)-5*(y-5)*(f(x)+2)",1),
+    ] {
+        let (l,r,out)=run(eq,2);
+        assert_eq!(out.status,"complete","{eq}");
+        let mut fresh=Kernel::new(l.clone(),r.clone()).unwrap();
+        assert_eq!(fresh.classify_range().unwrap(),"reciprocal");
+        assert_eq!(fresh.range_form(),out.kernel.range_form());
+        assert_eq!(fresh.conclude().families.len(),n);
+        assert!(fe_solver::solve::report(&out).contains("【検算】"));
+        check_families(eq,&l,&r,&out);
+    }
+}
+
+#[test]
+fn tactic_graph_pair_outside() {
+    for (eq,n) in [
+        ("f(2*y*f(x)+5*x*f(y))=28*x*y",2),
+        ("f(3*x*f(y)+3*y*f(x))=7*x*y+6*f(x)*f(y)",0),
+        ("f(3+2*(y^3-3)*(f(x)+7)-2*(x-3)*(f(y^3)+7))+7=-12*(x-3)*(y^3-3)+3*(f(x)+7)*(f(y^3)+7)",2),
+    ] {
+        let (l,r,out)=run(eq,2);
+        assert_eq!(out.status,"complete","{eq}");
+        let mut fresh=Kernel::new(l.clone(),r.clone()).unwrap();
+        assert_eq!(fresh.classify_range().unwrap(),"graph_pair");
+        assert_eq!(fresh.range_form(),out.kernel.range_form());
+        assert_eq!(fresh.conclude().families.len(),n);
+        if n==0 { assert!(fe_solver::solve::report(&out).contains("解なし")); }
+        assert!(fe_solver::solve::report(&out).contains("【検算】"));
+        check_families(eq,&l,&r,&out);
+    }
+}
+
+#[test]
+fn tactic_image_group_outside() {
+    for (eq,n) in [
+        ("f(7*y^2-3*f(y*(x^3+1)))=7*y*f(y)+4*y*f(x^3+1)",2),
+        ("f(f(x)^4+2*f(x*y))=5*x^2+3*x*f(y)",0),
+        ("f(3*x^2+2*f(x*y))=6*f(x^2)+4*x*f(y)",1),
+    ] {
+        let (l,r,out)=run(eq,2);
+        assert_eq!(out.status,"complete","{eq}");
+        let mut fresh=Kernel::new(l.clone(),r.clone()).unwrap();
+        assert_eq!(fresh.classify_range().unwrap(),"image_group");
+        assert_eq!(fresh.range_form(),out.kernel.range_form());
+        assert_eq!(fresh.conclude().families.len(),n);
+        assert!(fe_solver::solve::report(&out).contains("平行移動"));
+        check_families(eq,&l,&r,&out);
+    }
+}
+
+#[test]
+fn tactic_ray_difference_outside() {
+    for (eq,part) in [
+        ("f(3*x^2+2*f(x*y))=3*x*f(x)-5*f(x*y)","-5/2"),
+        ("f(4*y^2+3*(x^3+1)*f(x^3+1))=4*y*f(y)+7*f(4*(x^3+1)^2)","28/3"),
+        ("f(2*x^2+3*f(5*x*y)^2)=2*x*f(x)-7*f(5*x*y)^2","原点では任意"),
+        ("f(7*y^2-2*f(3*y^2*x^4))=7*y*f(y)+3*f(3*y^2*x^4)","(-2)c≥0"),
+        ("f(2*y^2+5*x*y*f(x*y))=2*y*f(y)+8*x*y*f(x*y)","8/5"),
+    ] {
+        let (l,r,out)=run(eq,2);
+        assert_eq!(out.status,"complete","{eq}");
+        let mut fresh=Kernel::new(l.clone(),r.clone()).unwrap();
+        assert_eq!(fresh.classify_range().unwrap(),"ray_difference");
+        assert_eq!(fresh.range_form(),out.kernel.range_form());
+        assert!(fe_solver::solve::report(&out).contains(part));
+        check_families(eq,&l,&r,&out);
+    }
+}
+
+#[test]
+fn tactic_pencil_and_inverse_outside() {
+    for (eq,rule,n,tag) in [
+        ("f(3*y^2+(y+f(y))*f(x^3-x))=3*y*f(y)+6*y*f(x^3-x)","image_pencil",3,"像の一次係数"),
+        ("f(2*x^2-3*x*f(y))=2*f(x^2)+6*x*f(y)","image_pencil",2,"像の一次係数"),
+        ("f(3*y*(f(y)+5)+x*y^2)=12*y^2+f(x*y^2)","polarized",2,"移動の逆写像"),
+    ] {
+        let (l,r,out)=run(eq,2);
+        assert_eq!(out.status,"complete","{eq}");
+        let mut k=Kernel::new(l.clone(),r.clone()).unwrap();
+        assert_eq!(k.classify_range().unwrap(),rule);
+        assert_eq!(k.conclude().families.len(),n);
+        assert!(fe_solver::solve::report(&out).contains(tag));
         check_families(eq,&l,&r,&out);
     }
 }

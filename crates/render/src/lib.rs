@@ -1309,7 +1309,24 @@ pub fn render_facts(k: &Kernel, facts: &[Fact]) -> String {
 pub fn fmt_range(form:&fe_kernel::RangeForm)->Vec<String>{
     use fe_kernel::RangeForm::*;
     match form {
-        EvenShift{roots,..}|SquareShift{roots,..}|SlicePair{roots,..}|Character{roots,..}=>roots.iter().map(|t|format!("f(t) = ({t})·t")).collect(),
+        RayQuotient{slopes,a,k,n,..}=>{
+            let ms = match slopes {
+                None => "任意の実数".to_owned(),
+                Some(v) if v.len()==1 => return vec!["f(t) = 0".into()],
+                Some(v) => v.iter().map(ToString::to_string).collect::<Vec<_>>().join(", "),
+            };
+            vec![format!("f(t)=mt (t≠0), m は {ms}。f(0)=0 または ({a})c>0 を満たす実数 c（c^{}=m^{}/({k})）",n-1,n-1)]
+        }
+        RayDifference{m,kind,b,d,..}=>{
+            use num_traits::Signed;
+            let extra=if *kind==2 && b.is_positive() {"（ただし原点では任意の実数）".to_owned()}
+                else if *kind==3 && d.is_positive() {format!("（ただし f(0)=c は ({b})c≥0 なら任意）")}
+                else {String::new()};
+            vec!["f(t) = 0".into(),format!("f(t) = ({m})·t{extra}")]
+        }
+        Polarized{roots,..}|ImagePencil{roots,..}|ImageGroup{roots,..}=>roots.iter().map(|(m,h)|format!("f(t) = ({m})·t+({h})")).collect(),
+        GraphPair{roots,u,h:d,..}|Reciprocal{roots,u,d,..}=>roots.iter().map(|m|format!("f(t) = ({m})·(t−({u}))−({d})")).collect(),
+        SquareCommute{roots,..}|ImagePivot{roots,..}|EvenShift{roots,..}|SquareShift{roots,..}|SlicePair{roots,..}|Character{roots,..}=>roots.iter().map(|t|format!("f(t) = ({t})·t")).collect(),
         Orbit{a,b,c,d,..}=>if b*c*c==a*a*d {vec!["f(t) = 0".into(),format!("f(t) = ({})·t",c/a)]}else{vec!["f(t) = 0".into()]},
         UpperRay {scale,..}=>vec![format!("f(t) = ({scale})·t (t∈I), −({scale})·t (t∉I)。I は R, [c,∞) (c≤0), (c,∞) (c<0) のいずれか")],
         Multiplier {a,b}=>vec!["f(t) = 0".into(),format!("f(t) = ({})·t+C (C は任意の実数)",b/a),
@@ -1321,6 +1338,109 @@ pub fn fmt_range(form:&fe_kernel::RangeForm)->Vec<String>{
 fn render_range(k:&Kernel,form:&fe_kernel::RangeForm)->String{
     use fe_kernel::RangeForm::*;
     let proof=match form {
+        RayDifference{a,b,d,m,kind}=>{
+            let (u,v)=match kind {0=>("t f(t)","t f(t)"),1=>("f(t)","f(t)"),2=>("f(t)²","f(t)²"),3=>("f(t²)","f(t²)"),_=>("t f(t)","f(a t²)")};
+            format!("a={a}, b={b}, d={d}, m={m}, U(t)=b·{u}, V(t)=d·{v} とおく。変数の順を必要なら交換する。
+各 x≠0 を固定するともう一変数の奇数次多項式は全射（非負半直線の型では正係数の偶数乗単項式が [0,∞) を走る）。従って
+ f(a x²+U(t))=a x f(x)+V(t)   (x≠0, t∈R)。
+元の x=0 の式はこの形の一部だけでもよい。c=f(0), g(x)=x f(x), u=U(0), v=V(0) とする。
+ (1) f(a x²+u)=a g(x)+v  (x≠0)。
+出力が比例する型では V=mU。残る U=b g, V=d f(a t²) の型では (1) と u=0 により V(t)=mU(t)+dc（t=0 でも成立）。よって常に ΔV=mΔU。
+
+H を U の値の差が生成する加法群とする。H=0 なら、U=b g のとき原点以外 f=0 で、(1) または原式の x=0 から c=0。残る型では正の半直線で |f| が一定で |c| に等しく、(1) の左辺は x が大きいとき有界なので c=0。(1) で負側も零。
+以下 H≠0。E(z)=f(z)−mz とおく。各 U(t)−u は E の半直線 (u,∞) 上の周期である（両端がこの範囲に入る場合）。和を正の移動から負の移動の順に実行すれば途中も範囲内なので、全 h∈H で f(z+h)=f(z)+mh が両端>u のとき成立。
+
+【混合差分】十分大きな r,s に対し、ある非零定数 L で L(f(r)−f(s))∈H。さらにある非零整数 N で N H·H⊂H。実際、
+・U=b g なら (1) より L=b/a。U=b f(t) または b f(t²) なら L=b で、(1) より ab(g(r)−g(s))∈H。いずれも非零有理数 B で BΔg∈H だから h,k∈H に対し大きい z で B[g(z+h+k)−g(z+h)−g(z+k)+g(z)]=2Bmhk∈H。分母を払う。
+・U=b f(t)² なら同じ混合差分で 2bm²hk∈H。固定した 0≠p∈H について U(r+p)−U(r) から s での同じ差を引けば L=2bmp が使える。
+
+そこで 0≠h∈NH とすれば hH⊂H。(1) から La(g(r)−g(s))∈H。r,s を共に h ずらして差を取ると
+ La h [m(r−s)+f(r)−f(s)]∈H。
+一方 hL(f(r)−f(s))∈H。a は有理数なので分母を払って引けば r−s の固定非零倍が H に属する。よって H=R。
+従って E は (u,∞) で定数 C。(1) より a x(f(x)−mx)=C+mu−v。大きな x で左辺は a x C なので C=0、さらに全 x≠0 で f(x)=mx。
+
+【逆と原点の検査】c=0 なら代入して成立。c≠0 なら異なる出力 V=d f(a t²), U=b g の型は (1) が dc=0 を要求して不可。V=mU では左辺引数が零にならないことが必要十分。U=b g では元の x=0 で t=0 を取れることを検査済みなので不可。U=b f(t) では x≠0 のまま相殺可能。U=b f(t)² では b>0、U=b f(t²) では bc>0 かつ bm>0 の場合だけ相殺不能で、元の x=0 も成立。")}
+        Polarized{a,h,c,..}=>format!("【移動の逆写像】変数交換を許し a={a}, h={h}, c={c} とし g=f−h とおく。
+x≠0 で残る変数について奇数次の多項式は全射だから g(t+a xg(x))=g(t)+c x²（全 t）。x=0 でも自明。
+D を g(t+u)−g(t)=F(u) が t に依存しない u の集合とする。移動の合成と逆から加法群で F は加法的。
+F は c x² を全て取り、その差から全射。周期 p があれば 0,p,2p で g は等しく、移動量 a·2p g(2p) は a p g(p) の2倍だから 4cp²=2cp²、よって p=0。従って F は単射。
+H(t)=F⁻¹(ct)/a は加法的で H(x²)=xg(x)。非零 u∈D を固定し H((2u)²)=4H(u²) より g(2u)=2g(u)、ゆえに g(0)=0。
+差を取って 2H(xu)=xF(u)+u g(x)、よって g も加法的。今度は任意の u で 2H(xu)=xg(u)+u g(x)。
+m=g(1) とすれば 2H(x)=mx+g(x)。従って δ(x)=g(x)−mx は δ(xu)=xδ(u)+uδ(x) を満たす。
+g(aH(t))=ct と有理数倍の加法性から g(H(t))=(c/a)t。t=1 で m²=c/a、H(t)=mt+δ(t)/2 を代入して δ(δ(t))=−3mδ(t)。
+両辺を t² で比較すると 2δ(t)²=0。従って f(t)=mt+h。逆にこの形で am²=c なら元の式を満たす。"),
+        ImagePencil{p,r,d,..}=>format!("【像の一次係数】変数を必要に応じ交換し Y を一変数の奇数次多項式の値とする。Y は全実数を動く。
+ f(U(x)+W(x)f(Y))=V(x)+dx f(Y), W(x)=px+r f(x), p={p}, r={r}, d={d}。
+S=f(R) を T_x(s)=V(x)+dxs (x≠0) は自身の中へ写す。傾き −1 の対合で平行移動を挟むと逆移動。各 T_x に逆傾きの写像を合成すると平行移動なので逆写像も使える。
+非自明な平行移動があれば全倍率で共役して S=R。なければ交換子は恒等、全てが対合の固定点 c を固定する。よって V(x)=c(1−dx) (x≠0)、c 中心の全倍率が作用するため S は一点、R または R から c を除いた集合。
+定数でなければ各 x≠0 で W(x)≠0。S が一点欠けても f は U(x)+W(x)S 上で傾き dx/W(x) のアフィン関数。これらは無限点で重なるから同じ直線 mt+h であり m≠0, mW(x)=dx。
+一点欠ける場合は矛盾する。V が偶関数または定符号の型なら c=0 で原点外で V=0 だが、x または f(x) の偶数乗、f(x の偶数乗) の非零倍はいずれも高々一点を除き直線の f では恒等的に消えない。V が x f(x) の非零倍なら二次の係数が消えない。残る U,V がともに f(x) の非零倍の型では、V(x)=c(1−dx) から原点外で直線、c≠0。従って例外点は 0 だけで全ての x≠0 で U(x)+cW(x)=0 が必要だが、W(x)=dx/m に対し U の切片は非零で矛盾。
+ゆえに非定数なら全射で全域で直線。m(p+rm)=d, mrh=0。定数 m=0 も含め、残りの条件は m(U(x)+W(x)h)+h=V(x)（f を直線で置換）。m≠0,r≠0 なら h=0。それ以外は差の x の係数または固定点での評価から非零な高々二次の式で h を絞る。全係数が消える候補だけを残したので逆も成立。"),
+        ImageGroup{b,d,..}=>format!("変数を必要に応じて交換し、奇数次多項式 Y の全射性から
+ f(U(x)+b f(xY))=V(x)+d x f(Y) （b={b}, d={d}）を考える。
+像 S は各 x≠0 で T_x(s)=V(x)+dxs により自身に写る。傾き −1 の写像は対合。従って傾き 1 の合成（平行移動）はこの対合で挟めば逆も使える。各 T_x に逆傾きの写像を合成すると平行移動なので T_x の逆も使える。
+非自明な平行移動があれば T_x による共役ですべての平行移動が得られ S=R。なければ交換子は恒等、従って全てが傾き −1 の写像の唯一の固定点 c を固定する。よって V(x)=c(1−dx) (x≠0)、S は一点、R、または R から c を除いた集合。
+最後の可能性を排除する。V が偶関数または定符号なら c=0。従って V が非零係数倍の x の偶数乗なら矛盾、f(x) の偶数乗なら像は有限。V が f(x の偶数乗) の非零倍なら正半軸で f=0。f(z)=f(w) なら Y=z/x,w/x の比較で f(z/x)=f(w/x) (x≠0) だから負半軸でも一定。残る V=k x f(x) では f(x)=c(1/x−d)/k、c=0 なら像は有限、そうでなければ x≠0 だけで一点を除く全てを取る。像が一点欠けるなら f(0) も非零の引数で取るが、上の比較から定数になり矛盾。
+全射なら x=1 で f(U(1)+bs)=V(1)+ds が任意の s で成立。従って定数も含め f(t)=mt+h, m=0 または d/b のみ。代入すると Y の項は消え、m(U(x)+bh)+h−V(x)−dxh=0。各傾きで x=0,1,−1,2 での値または x の各係数のうち非零の高々二次式となるものの全実根に h を絞り、x の全係数が消えるものだけを残した。逆もこの恒等式から従う。"),
+        GraphPair{a,b,c,d,u,h,..}=>format!("独立な変数の奇数次多項式 X,Y はそれぞれ全射。u={u}, h={h} とし、G(t)=f(t+u)+h とおく。
+x=X−u, y=Y−u とすれば a={a}, b={b}, c={c}, d={d} として
+G(a xG(y)+b yG(x))=cxy+d G(x)G(y)。
+よってグラフ上の点は積 (x,p)★(y,q)=(a xq+b py, cxy+d pq) で閉じる。
+任意のグラフ上の点 A=(x,p), B=(y,q), C=(z,r), D=(w,s) を取る。Δ=xs−wp とすると
+(A★B)★(C★D) と (D★B)★(C★A) の第1成分の差は展開して d(a²−b²)qrΔ=0。
+従って関数の一価性から第2成分の差 cΔ[(a²−d²)qz−(b²−d²)yr] も 0。
+もし Δ≠0 の A,D があれば、c≠0 なので角括弧は全ての B,C で 0。
+A,D が平面の基底であり、角括弧は B,C の双線形形式なので平面全体で 0。
+これは a²−d², b²−d² の少なくとも一方が非零であることに反する。
+従って常に Δ=0。w=1 とすれば G(x)=mx, m=G(1)。
+【検算】代入して (a+b−d)m²=c が必要十分。従って f(t)=m(t−u)−h で全て。"),
+        Reciprocal{a,b,k,u,d,..}=>format!("それぞれ別の変数の奇数次多項式は全射なので、その値 X,Y は独立に動く。
+a={a}, b={b}, k={k}, u={u}, d={d}。G(t)=f(t+u)+d, x=X−u, y=Y−u とおくと
+G(kG(x)G(y))=a xG(y)+b yG(x)。以下 G が零関数でないとする。
+a≠b なら交換して引くと xG(y)=yG(x) だから G(x)=xG(1)。
+a=b なら s=2a≠0, g(t)=G(t/s), c=ks とおく。
+P(x,y): g(cg(x)g(y))=(xg(y)+yg(x))/2。
+対角で g(cg(x)²)=xg(x)。特に x=0 で零点が存在する。零点 z を P(z,y) に代入すれば g(0)=zg(y)/2。z≠0 なら定数で零点を持ち矛盾。従って零点は 0 のみ。
+非零 x に対して h(x)=x/g(x) と定義する。非零 x,y では P の左辺が非零だから h(x)+h(y)≠0 で
+h(cg(x)g(y))=2c/(h(x)+h(y))。
+ここで T(x)=cg(x)² とすると h(T(x))=c/h(x)。対角式より g(T(x))g(T(1/x))=g(x)g(1/x)。
+従って上式を (x,1/x) と (T(x),T(1/x)) で比較し、r=h(x), t=h(1/x) と書けば
+r+t=c/r+c/t。r+t≠0 なので rt=c。つまり g(x)g(1/x)=1/c。
+そこで z=cg(x)g(y) なら 1/z=cg(1/x)g(1/y)。p=h(x), q=h(y) として
+c=h(z)h(1/z)=[2c/(p+q)]·[2c/(c/p+c/q)]。整理して (p−q)²=0。
+よって h は一定、g(0)=0 と合わせて G も原点を通る直線となる。
+【検算】G(x)=mx を代入すると m(km²−a−b)=0 が必要十分。従って f(t)=m(t−u)−d で列挙は尽くされる。"),
+        SquareCommute{b,k,ratio,..}=>format!("独立な奇数次一変数多項式は全射なので各々を X,Y と置く。b={b}, k={k}, L={ratio}≥1 として
+f(bXf(X)+(b²/k)f(X)f(Y))=Lb f(X)²+f(kXY)。
+x=kX, y=kY, g(x)=b f(x/k) により P(x,y): g(g(x)(x+g(y)))=L g(x)²+g(xy)。
+c=g(0) とする。P(−c,0) より g(−c)=0。もし非零の零点 r があれば P(r,y) より g(ry)=c で定数、従って零関数。以下は非零解だから c=0 で零点は 0 のみ。
+g(u)=g(v), u≠0 なら P(z,u),P(z,v) より λ=v/u として全ての z で g(λz)=g(z)。y≠0, x=−g(y) とすると P(x,y) の左辺は 0 で、P(λx,y) でも右辺が同じ。従って g(x)(λx+g(y))=0 で λ=1。ゆえに単射。
+d=g(1) とおく。P(x,0) は g(xg(x))=Lg(x)² を与え、特に g(d)=Ld²。x≠0 で P(1,xg(x)) と P(x,d/x) の右辺が共に Ld²+Lg(x)² だから
+d(1+Lg(x)²)=g(x)(x+g(d/x))。
+x=d で 0=1−2Ld²+L³d⁴=(1−Ld²)²+L²(L−1)d⁴。したがって L=1, d²=1 が必要。
+u=g(x), v=g(d/x) とすると v=d/u+du−x。同じ式で x を d/x に替えれば u=d/v+dv−d/x、ゆえに 1/v=du−v+1/x=x+1/x−d/u。両式を掛けて分母を払うと (u−dx)((ux−d)²+u²)=0。第2因子は正で g(x)=dx。
+【検算】零関数は常に成立。L=1 のとき g(x)=±x はどちらも両辺が x²±xy。よって f(X)=±(k/b)X。"),
+        ImagePivot{a,k,swapped,..}=>format!("{}a={a}, k={k}, t=1/k とおく。原式は
+f(a f(x)(f(x)+f(y))+U)=k x f(x)+f(kxy)+V。
+U,V は x,y,f(x),f(y) の多項式で、各項に f(x) を含み、x=0,t,−t または y=0,t なら消える（展開で照合）。
+c=f(0) とおく。y=0 より f(a f(x)(f(x)+c))=k x f(x)+c。よって非零の同じ値を取る入力は一致する。もし c≠0 なら x=0 より f(a c(c+f(y)))=c=f(0)、従って全ての y で f(y)=−c となり矛盾。ゆえに c=0。
+非零の零点 x があれば U=V=0 で f(kxy)=0 となり零関数。以下は単射で d=f(t)≠0。y=t, x=−t とすると f(a f(−t)(f(−t)+d))=0 より f(−t)=−d。
+x=t では f(ad(d+f(y)))=d+f(y)。ここで y を −y に替え、x=−t の式 f(ad(d−f(y)))=d+f(−y) と比べると、単射より f は奇関数。像 S は d の加算で閉じ、奇性で減算でも閉じる。従って d+S=S で、全ての u∈S について f(ad u)=u。u=f(x) として単射より x=ad f(x)。特に t=ad²。よって f(x)=m x, m²=k/a。
+【検算】零関数は成立。非零候補は指定の平方条件により主項が消え、残りは mU=V。各候補について f(x)=mx, f(y)=my を代入し全係数が一致するものだけを結論に含めた。", if *swapped {"x,y を交換し、"} else {""}),
+        RayQuotient{h,a,k,b,n,..}=>format!("独立な奇数次一変数多項式はそれぞれ全射なので変数を取り直す。h={h}, a={a}, k={k}, b={b}, n={n} として
+f(h x^n+a f(k y^n))=h x^(n−1) f(x)+b f(y)^n。
+x と −x の比較から f は原点以外で奇。c=f(0), L=k/h, F(t)=f(t+ac)−b c^n とおく。
+y=0 より F(h x^n)=h x^(n−1) f(x)。従って F(0)=0。s=h y^n>0 とすると、任意の t≥0 で
+F(t+D(s))=F(t)+B(s),  D(s)=a(f(Ls)−c),  B(s)=(b/h) F(s)^n/s^(n−1)−b c^n。
+すべての D(s) が零なら f は正の半直線で定数（L<0 なら奇性を使う）。すると F(t) も十分大きな t で定数。一方 F(h x^n)=h x^(n−1) f(x) よりその正半直線の定数は零で、c も零。
+
+そうでなければ d=|D(s₀)|>0 を一つ取る。負の移動なら始点を t+d として逆に読み、ある E で F(t+d)=F(t)+E (t≥0)。
+十分大きい固定した s について δ と |L|δ が共に d の正整数倍となる δ>0 を選べる（L は非零有理数）。j=0,1,… として F(s+jδ) は j の一次式（定数を含む）。f(|L|(s+jδ))=F(|L|(s+jδ)−ac)+b c^n も同様だから、奇性より D(s+jδ) も一次式。
+D の隣接する三項では両端の和が中央の二倍なので B も同じ関係を満たす。実際、二回ずつの移動を十分大きい同じ始点から行い、途中の引数を非負に保てばよい。ゆえに B(s+jδ) も j の一次式。
+よって (F(s)+jδE/d)^n=(h/b)(B(s+jδ)+b c^n)(s+jδ)^(n−1) は無限個の j で成立する多項式恒等式。j=−s/δ を代入して F(s)=sE/d。d による移動で全 s≥0 に戻せる。従って m=E/d として f(x)=mx (x≠0)。
+
+【検算】y≠0 と y=0 のそれぞれで十分大きい x を入れれば ak m²=b m^n, amc=b c^n が必要。前者から m=0 または m^(n−2)=ak/b。c=0 ならこれだけで原式が恒等的に成立する。
+c≠0 なら m≠0, c^(n−1)=m^(n−1)/k。ac<0 では y=0, h x^n=−ac で左辺 c に対して右辺零となり不可。ac>0 なら amk>0 でもあり、左辺の引数は y=0 でも y≠0 でも常に正。従って上の二等式により原式は成立する。"),
         EvenShift{a,b,k,n,..}=>format!("独立な一変数奇数次多項式はそれぞれ全射なので変数を取り直す。
 a={a}, b={b}, k={k}, n={n} とすると f(x+a f(y)^n)=f(x)+b f(k y^n)。以下、零関数でないとする。
 
@@ -1362,5 +1482,5 @@ W 上で δ=T−cI とすると (＊) は積の微分則で、δ²=(β/2−2c)δ
         Multiplier{a,b}=>format!("独立な奇数次多項式を各変数として取り直し、g=({a})f, b={b} とする。すると g(x(1+g(y)))=g(x)+bxg(y)。従って g(x)−bx は倍率 1+g(y) で不変。倍率 0 があれば g(x)=bx+C。そうでなければ倍率が生成する乗法群 H 上の作用でも不変。H={{1}} なら g=0。以下 h₀∈H, h₀≠1 とする。\n任意の r≠0 に対し x=r/b とおくと、Tᵣ(h)=1+g(hx)=rh+1+g(x)−r は H を H に写す。この差から H−H に r(h₀−1) が含まれ、H−H=R。H+t⊂H なら反射 T₋₁ で共役して H−t⊂H、従って t は周期。非零周期があれば t(H−H)=R も周期となり 0∉H に矛盾。従って H に入る平行移動は恒等のみ。Tᵣ と T₁/ᵣ の合成は恒等なので Tᵣ は H 上全単射。同じ傾きの自己同型は互いの逆との合成が平行移動なので一意。従って Tᵣ は h↦h₀h と可換で切片は 0。ゆえに x≠0 で g(x)=bx−1。\n【検算】零関数と直線は直接成立。最後の族も倍率が非零なら入力の零・非零が変わらず、倍率が 0 なら g(0)=−1 で直線に帰着する。"),
         Idempotent{a}=>format!("独立な奇数次多項式を各変数として取り直し g=({a})f とおく。P(x,y): g(g(x)+xg(y))=g(x)+g(xy)。従って g(u)=g(v) なら任意の x で g(xu)=g(xv)。定数解は零。非定数なら g(u)=g(0) は u=0 に限る。\ns=g(1), b=g(−1), z=g(0) とする。P(1,y) より s+g(y) は固定点。P(−1,−1) で z=b+s だから g(z)=z=g(0)、従って z=0。P(x,0) は g(g(x))=g(x) を与える。g(h)=s なら P(h,−1) で g(s−hs)=s+g(−h)=s+b=0。s≠0 なので h=1。任意の u≠0 で g(u)=g(g(u)) を倍率 1/g(u) で移すと g(u/g(u))=s。よって u=g(u)。\n【検算】g=0 と g(t)=t は共に P を満たす。"),
     };
-    format!("方程式: {}（任意の実数 x, y について）\n【結論】{}\n【証明】{}\n",fmt_equation(k),fmt_range(form).join("、 "),proof)
+    format!("方程式: {}（任意の実数 x, y について）\n【結論】{}\n【証明】{}\n",fmt_equation(k),match form {Polarized{roots,..}|ImagePencil{roots,..}|ImageGroup{roots,..} if roots.is_empty()=>"解なし".to_string(),GraphPair{roots,..} if roots.is_empty()=>"解なし".to_string(),_=>fmt_range(form).join("、 ")},proof)
 }

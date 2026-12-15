@@ -1,7 +1,13 @@
 //! Root-only exact classifications, not lemma facts. All matches compare the
 //! entire equation, up to a nonzero scalar and moving terms across the equals
 //! sign. See docs/TACTICS.md for the three necessity and converse proofs.
+mod ray_difference;
+mod image_group;
+mod polarized;
+mod reciprocal;
+mod graph_pair;
 mod products;
+mod pivot;
 mod slices;
 use crate::{Atom,Poly,Q};
 use num_traits::{One,Signed};
@@ -9,6 +15,15 @@ use num_traits::{One,Signed};
 /// No public mechanism accepts one of these descriptions as a proof.
 #[derive(Clone,Debug,PartialEq,Eq)]
 pub enum RangeForm {
+    RayDifference { a: Q,b: Q,d: Q,m: Q,kind: u8 },
+    ImagePencil { p: Q, r: Q, d: Q, roots: Vec<(Q,Q)> },
+    Polarized { a: Q, h: Q, c: Q, roots: Vec<(Q,Q)> },
+    ImageGroup { b: Q,d: Q, roots: Vec<(Q,Q)> },
+    GraphPair { a: Q, b: Q, c: Q, d: Q, u: Q, h: Q, roots: Vec<Q> },
+    Reciprocal { a: Q, b: Q, k: Q, u: Q, d: Q, roots: Vec<Q> },
+    SquareCommute { b: Q, k: Q, ratio: Q, roots: Vec<Q> },
+    ImagePivot { a: Q, k: Q, swapped: bool, roots: Vec<Q> },
+    RayQuotient { h: Q, a: Q, k: Q, b: Q, n: u32, slopes: Option<Vec<Q>> },
     EvenShift { a: Q, b: Q, k: Q, n: u32, roots: Vec<Q> },
     SquareShift { a: Q, b: Q, k: Q, roots: Vec<Q> },
     SlicePair { a: Q, b: Q, k: Q, t: i64, swapped: bool, roots: Vec<Q> },
@@ -20,7 +35,7 @@ pub enum RangeForm {
 }
 impl RangeForm {
     pub fn name(&self)->&'static str {
-        match self {Self::EvenShift{..}=>"even_shift",Self::SquareShift{..}=>"square_shift",Self::SlicePair{..}=>"slice_pair",Self::Character{..}=>"product_character",Self::Orbit{..}=>"product_orbit",Self::UpperRay{..}=>"upper_ray",Self::Multiplier{..}=>"multiplier_group",Self::Idempotent{..}=>"image_retraction"}
+        match self {Self::ImagePencil{..}=>"image_pencil",Self::Polarized{..}=>"polarized",Self::RayDifference{..}=>"ray_difference",Self::ImageGroup{..}=>"image_group",Self::GraphPair{..}=>"graph_pair",Self::Reciprocal{..}=>"reciprocal",Self::SquareCommute{..}=>"square_commute",Self::ImagePivot{..}=>"image_pivot",Self::RayQuotient{..}=>"ray_quotient",Self::EvenShift{..}=>"even_shift",Self::SquareShift{..}=>"square_shift",Self::SlicePair{..}=>"slice_pair",Self::Character{..}=>"product_character",Self::Orbit{..}=>"product_orbit",Self::UpperRay{..}=>"upper_ray",Self::Multiplier{..}=>"multiplier_group",Self::Idempotent{..}=>"image_retraction"}
     }
 }
 // A nonconstant odd degree polynomial in the indicated variable only is onto.
@@ -53,10 +68,18 @@ pub(crate) fn classify(lhs:&Poly,rhs:&Poly)->Option<RangeForm>{
     for (m,lambda) in diff.terms(){
         let [(Atom::F(arg),1)]=m.factors() else {continue};
         let right=Poly::f((**arg).clone()).sub(&diff.scale(&lambda.recip()));
+        if let Some(form)=image_group::classify(arg,&right){return Some(form)}
+        if let Some(form)=reciprocal::classify(arg,&right){return Some(form)}
+        if let Some(form)=graph_pair::classify(arg,&right){return Some(form)}
+        if let Some(form)=pivot::commute(arg,&right){return Some(form)}
+        if let Some(form)=pivot::classify(arg,&right){return Some(form)}
+        if let Some(form)=ray_quotient(arg,&right){return Some(form)}
         if let Some(form)=even_shift(arg,&right){return Some(form)}
         if let Some(form)=square_shift(arg,&right){return Some(form)}
         if let Some(form)=slices::classify(arg,&right){return Some(form)}
         if let Some(form)=products::classify(arg,&right){return Some(form)}
+        if let Some(form)=ray_difference::classify(arg,&right){return Some(form)}
+        if let Some(form)=polarized::classify(arg,&right){return Some(form)}
         for (i,j) in [(0,1),(1,0)]{
             let x=Poly::var(i);
             // g=f/s, s=1/b. Then g(g(P)+A g(x)^n)=g(P)+A x^n.
@@ -165,6 +188,51 @@ fn even_shift(arg: &Poly, right: &Poly) -> Option<RangeForm> {
             roots.extend([c.clone(), -c]);
         }
         return Some(RangeForm::EvenShift { a:a.clone(), b:b.clone(), k, n:*n, roots });
+    }
+    None
+}
+
+// f(h P^n + a f(k Q^n)) = h P^(n-1) f(P) + b f(Q)^n.
+// See RayQuotient in docs/TACTICS.md. Bounded expansion of pure polynomials;
+// no inferred identity is exported as a local fact.
+fn ray_quotient(arg: &Poly, right: &Poly) -> Option<RangeForm> {
+    if arg.terms().len() > 65 || right.terms().len() > 65 { return None; }
+    let safe = |p: &Poly, i| onto(p,i) && p.terms().len() <= 12
+        && p.terms().iter().all(|(m,_)| m.degree() <= 24);
+    for (v,b) in right.terms() {
+        let [(Atom::F(u),n)] = v.factors() else { continue };
+        if !(2..=12).contains(n) || n % 2 != 0 { continue; }
+        let rest = right.sub(&Poly::f((**u).clone()).pow(*n).scale(b));
+        let (first,_) = rest.terms().first()?;
+        let p = first.factors().iter().find_map(|(atom,e)| match atom {
+            Atom::F(z) if *e == 1 => Some(&**z),
+            _ => None,
+        })?;
+        if !((safe(p,0) && safe(u,1)) || (safe(p,1) && safe(u,0))) { continue; }
+        let prod = p.pow(n-1).mul(&Poly::f(p.clone()));
+        let h = rest.leading_coeff()? / prod.leading_coeff()?;
+        if !h.is_positive() || rest != prod.scale(&h) { continue; }
+        let inner = arg.sub(&p.pow(*n).scale(&h));
+        let [(m,a)] = inner.terms() else { continue };
+        let [(Atom::F(z),1)] = m.factors() else { continue };
+        let power = u.pow(*n);
+        let k = z.leading_coeff()? / power.leading_coeff()?;
+        if **z != power.scale(&k) { continue; }
+        let ratio = a * &k / b;
+        // None = all real slopes. A finite list contains zero.
+        let slopes = if *n == 2 && ratio.is_one() {
+            None
+        } else {
+            let mut roots = vec![crate::poly::q(0)];
+            if *n > 2 && ratio.is_positive() {
+                let e = n-2;
+                let r = Q::new(ratio.numer().nth_root(e),ratio.denom().nth_root(e));
+                if r.pow(e as i32) != ratio { return None; }
+                roots.extend([r.clone(),-r]);
+            }
+            Some(roots)
+        };
+        return Some(RangeForm::RayQuotient {h,a:a.clone(),k,b:b.clone(),n:*n,slopes});
     }
     None
 }

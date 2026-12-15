@@ -2558,7 +2558,12 @@ impl Kernel {
         let x=Poly::var(0);
         let zero=Poly::zero();
         let polys=match &form {
-            EvenShift{roots,..}|SquareShift{roots,..}|SlicePair{roots,..}|Character{roots,..}=>roots.iter().map(|t|x.scale(t)).collect(),
+            RayDifference{m,..}=>vec![zero,x.scale(m)],
+            Polarized{roots,..}|ImagePencil{roots,..}|ImageGroup{roots,..}=>roots.iter().map(|(m,h)|x.scale(m).add(&Poly::constant(h.clone()))).collect(),
+            GraphPair{roots,u,h:d,..}|Reciprocal{roots,u,d,..}=>roots.iter().map(|m|x.sub(&Poly::constant(u.clone())).scale(m).sub(&Poly::constant(d.clone()))).collect(),
+            RayQuotient{slopes:None,..}=>vec![x.mul(&Poly::f(zero))],
+            RayQuotient{slopes:Some(roots),..}|
+            SquareCommute{roots,..}|ImagePivot{roots,..}|EvenShift{roots,..}|SquareShift{roots,..}|SlicePair{roots,..}|Character{roots,..}=>roots.iter().map(|t|x.scale(t)).collect(),
             Orbit{a,b,c,d,..}=>if b*c*c==a*a*d {vec![zero,x.scale(&(c/a))]}else{vec![zero]},
             UpperRay{scale,..}=>vec![x.scale(scale)],
             Multiplier{a,b}=>vec![zero.clone(),x.scale(&(b/a)).add(&Poly::f(zero))],
