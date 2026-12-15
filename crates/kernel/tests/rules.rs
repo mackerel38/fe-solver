@@ -2134,3 +2134,56 @@ fn mirror_requires_exact_product_and_parity() {
         assert!(!k.conclude().complete);
     }
 }
+
+#[test]
+fn shift_polar_requires_full_slices_and_origin() {
+    use fe_kernel::RangeForm;
+    let t = x().pow(2).mul(&y().pow(3)).add(&y().scale(&q(2)));
+    let u = f(x().pow(2)).scale(&q(-3));
+    let v = x().mul(&f(x()));
+    let pair = |p: Poly| (f(p.add(&u)), f(p).add(&v));
+    let (l,r) = pair(t.clone());
+    let mut k = Kernel::new(l.clone(),r.clone()).unwrap();
+    assert_eq!(k.classify_range().unwrap(), "shift_polar");
+    assert!(matches!(k.range_form(), Some(RangeForm::ShiftPolar{roots,..})
+        if *roots == vec![q(0),qf(-1,3)]));
+    assert!(k.conclude().complete);
+    for (a,b) in [
+        pair(x().mul(&y().pow(2))),
+        pair(x().mul(&y()).add(&c(1))),
+        pair(x().sub(&c(1)).mul(&y())),
+        (l.clone(),r.add(&c(1))),
+        (l,f(t.clone()).add(&v.scale(&q(2)))),
+        (f(t.add(&f(x().pow(3)))),r),
+    ] {
+        let mut bad=Kernel::new(a,b).unwrap();
+        assert!(bad.classify_range().is_err());
+        assert!(!bad.conclude().complete);
+    }
+}
+
+#[test]
+fn shift_polar_reverse_requires_same_base_and_square() {
+    use fe_kernel::RangeForm;
+    let t = y().mul(&x().pow(3)).add(&c(1));
+    let u = y().mul(&f(y())).scale(&q(5));
+    let v = f(y().pow(2));
+    let pair = |p: Poly| (f(p.add(&u)), f(p).add(&v));
+    let (l,r) = pair(t.clone());
+    let mut k = Kernel::new(l.clone(),r.clone()).unwrap();
+    assert_eq!(k.classify_range().unwrap(), "shift_polar");
+    assert!(matches!(k.range_form(), Some(RangeForm::ShiftPolar{reverse:true,roots,..})
+        if *roots == vec![q(0),qf(1,5)]));
+    assert!(k.conclude().complete);
+    for (a,b) in [
+        pair(x().pow(2).mul(&y())),
+        pair(y().add(&c(1)).mul(&x())),
+        (l.clone(),r.add(&c(1))),
+        (l.clone(),f(t.clone()).add(&f(y().pow(3)))),
+        (l,f(t.add(&c(3))).add(&v)),
+    ] {
+        let mut bad=Kernel::new(a,b).unwrap();
+        assert!(bad.classify_range().is_err());
+        assert!(!bad.conclude().complete);
+    }
+}

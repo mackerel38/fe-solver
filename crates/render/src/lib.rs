@@ -1352,7 +1352,7 @@ pub fn fmt_range(form:&fe_kernel::RangeForm)->Vec<String>{
     match form {
         Mirror{roots,abs,..}=>roots.iter().map(|t|format!("f(t) = ({t})·t")).chain(abs.iter().map(|m|format!("f(t) = ({m})·|t|"))).collect(),
         Fibers{free:true,b,d,..}=>vec!["f(t) = 0".into(),format!("f(t) = ({})·t+C（C は任意の実数）",d/b)],
-        Fibers{roots,..}=>roots.iter().map(|t|format!("f(t) = ({t})·t")).collect(),
+        ShiftPolar{roots,..}|Fibers{roots,..}=>roots.iter().map(|t|format!("f(t) = ({t})·t")).collect(),
         RayQuotient{slopes,a,k,n,..}=>{
             let ms = match slopes {
                 None => "任意の実数".to_owned(),
@@ -1413,6 +1413,22 @@ H(t)=F⁻¹(ct)/a は加法的で H(x²)=xg(x)。非零 u∈D を固定し H((2u
 m=g(1) とすれば 2H(x)=mx+g(x)。従って δ(x)=g(x)−mx は δ(xu)=xδ(u)+uδ(x) を満たす。
 g(aH(t))=ct と有理数倍の加法性から g(H(t))=(c/a)t。t=1 で m²=c/a、H(t)=mt+δ(t)/2 を代入して δ(δ(t))=−3mδ(t)。
 両辺を t² で比較すると 2δ(t)²=0。従って f(t)=mt+h。逆にこの形で am²=c なら元の式を満たす。"),
+        ShiftPolar{reverse:true,a,..}=>format!("【移動部分群の逆偏極】必要なら変数を交換し g={a}·f とおく。x=0 から g(0)=0。他方の変数について奇数次の多項式の全射性より
+  g(t+x g(x))=g(t)+g(x²)  (t,x∈ℝ)。
+H をすべての t で g(t+h)=g(t)+g(h) となる h の加法部分群、F=g|H とする。x g(x)∈H, F(x g(x))=g(x²)。特に正の引数での値は F(H) に属し、c=g(1)∈H, F(c)=c。
+h∈H とすると (x+h)g(x+h) から x g(x) と h g(h) を引き T_x(h)=xF(h)+h g(x)∈H。x=1 のとき (1±h)² の差は 4h なので、両式の増分を引いて 2F(T_1(h))=4F(h)。よって S(h)=F(h)+ch は H に属し F(S(h))=2F(h)。
+c≠0 の場合、T_c(h)−S(h)=(c−1)F(h)∈H。S(S(h))−3S(h)−(c−1)F(h)+2h=(c−1)(c−2)h∈H。また k=S(c)−2c=c(c−1) は F の核に入り、ck=S(k) も同様。よって (c−1)(c−2)T_x(c)−T_x(ck−2k)=c(c−1)(c−2)x∈H。c=1,2 の場合も S から F(H)⊂H、正の x で T_x(c)−c g(x)=cx∈H。いずれも H=ℝ。
+このとき F は加法的で 2F(xy)=F(xF(y)+yF(x))（平方の式を偏極）。F(u)=0 なら F(uF(x))=2F(ux)。従って F(uS(x))=2F(ux)+F(ucx) である一方、2F(uS(x))=F(uF(S(x)))=2F(uF(x))=4F(ux)。ゆえに F(ucx)=0。c≠0 で F は非零だから u=0。単射性と F(xF(x))=F(x²) より F(x)=x。
+c=0 の場合、F(H)⊂H で F²=2F（² は合成）。F(H) に非零 z があれば、任意の w∈F(H) で 2w²=wF(w)∈H。正の x では w=z+g(x), z, g(x) を使い 4z g(x)∈H、4T_x(z) から 8zx∈H。従って H=ℝ。
+すると ℝ=U⊕V（U=ker F, V=F(ℝ)、x の V 成分は F(x)/2）。F(xF(x))=F(x²) より U,V の元の平方はいずれも U に属し、偏極により U は積に閉じる。正の v∈V を取り √v=u+w (u∈U,w∈V) とすると (v−u²−w²)²=4u²w²。展開して 2v(u²+w²)∈U。さらに (u²+w²) は非零で U の元。U は体である：1∈U、非零 b∈U に対して 1/b=p+q (p∈U,q∈V) と書けば 1/b=2p+b(q²−p²)∈U。よって v∈U となり矛盾。従って F(H)=0 であり g は正の半直線上零、H に非零元があればその整数倍の移動で全域零、なければ x g(x)=0 より同じ。両候補は代入で成立。"),
+        ShiftPolar{a,..}=>format!("【移動部分群の偏極】必要なら変数を交換し g={a}·f とおく。x≠0 で残りの多項式は他方の変数について奇数次で全射なので
+  g(t+g(x²))=g(t)+x g(x)  (t∈ℝ, x≠0)。
+x と −x を比べると原点以外で奇関数。非零の移動量 h=g(x²) があれば t=0,−h から g(0)=0。なければ原点以外で g=0、原式の両変数を 0 とすると g(g(0))=g(0) より g(0)=0。従って上式は x=0 でも成立。
+H をすべての t で g(t+h)=g(t)+g(h) となる h の加法部分群とする。奇性より g(ℝ)⊂H、また G=g∘g として G(x²)=x g(x)。特に x g(x)∈H。x+h と x でのこの積の差から h∈H なら T=x g(h)+h g(x)∈H。
+c=g(1) とすると G(1)=c。h=c として xc+c g(x)∈H、一方 x を 1、h を g(x) として G(x)+c g(x)∈H。差を取ると xc∈H。
+G も H の移動について加法的である。G((x+h)²)−G((x−h)²)=2T より、h∈H かつ xh∈H なら 2G(xh)=T。特に 2G(h)=g(h)+ch。
+c=0 のとき z∈g(H) なら g(z)=z/2。そこで x=z, h=g(z) とすると zh∈H、ゆえに 2G(zh)=z g(h)+h g(z)=z²/2。一方 zh=G(z²)∈g(H) なので 2G(zh)=zh/2=z²/4。従って g(H)=0、G=0 から g=0。
+c≠0 なら H=ℝ。2G(x²)=g(x²)+cx² より D(x)=g(x)−cx は加法的で D(x²)=2xD(x)、偏極して積の微分則を満たす。2G(x)=g(x)+cx に代入し x=1 での式の x 倍を引けば 2D(D(x))+(4c−1)D(x)=0。x² での式から 2x 倍を引き 4D(x)²=0。従って g(x)=cx、G(1)=c より c=1。両候補とも原式に代入して成立する。"),
         Mirror{b,d,mixed,product,..}=>{
             let w=if *product {"f(x)"} else {"x"};
             let origin=if *product {"x=0 で U(0)+bc f(y)=0 が全 y で成立するので c=0。"}

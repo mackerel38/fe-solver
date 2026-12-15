@@ -2559,7 +2559,7 @@ impl Kernel {
         let zero=Poly::zero();
         let polys=match &form {
             Fibers{free:true,b,d,..}=>vec![zero.clone(),x.scale(&(d/b)).add(&Poly::f(zero))],
-            Mirror{roots,..}|Fibers{roots,..}=>roots.iter().map(|m|x.scale(m)).collect(),
+            ShiftPolar{roots,..}|Mirror{roots,..}|Fibers{roots,..}=>roots.iter().map(|m|x.scale(m)).collect(),
             RayDifference{m,..}=>vec![zero,x.scale(m)],
             Polarized{roots,..}|ImagePencil{roots,..}|ImageGroup{roots,..}=>roots.iter().map(|(m,h)|x.scale(m).add(&Poly::constant(h.clone()))).collect(),
             GraphPair{roots,u,h:d,..}|Reciprocal{roots,u,d,..}=>roots.iter().map(|m|x.sub(&Poly::constant(u.clone())).scale(m).sub(&Poly::constant(d.clone()))).collect(),

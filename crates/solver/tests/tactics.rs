@@ -1347,3 +1347,37 @@ fn tactic_mirror_scaled_products_even_odd_and_swaps() {
         assert_eq!(proof.contains("【結論】解なし"),count==0 && !even);
     }
 }
+
+#[test]
+fn tactic_shift_polar_signed_and_swapped_slices() {
+    for eq in [
+        "f(2*x*y+3*f(x^2))=f(2*x*y)+x*f(x)",
+        "f(-5*x*y^2-4*f(y^2))=y*f(y)+f(-5*x*y^2)",
+        "f(x^2*y^3+2*y-7*f(x^2))=f(x^2*y^3+2*y)+x*f(x)",
+        "f(2*x^3+y+5*f(y^2))-f(2*x^3+y)=y*f(y)",
+    ] {
+        let (l,r,out)=run(eq,2);
+        assert_eq!(out.status,"complete","{eq}");
+        assert_eq!(out.kernel.range_form().unwrap().name(),"shift_polar");
+        assert_eq!(out.families.len(),2);
+        check_families(eq,&l,&r,&out);
+        assert!(fe_solver::solve::report(&out).contains("移動部分群の偏極"));
+    }
+}
+
+#[test]
+fn tactic_shift_polar_reverse_signed_and_swapped_slices() {
+    for eq in [
+        "f(2*x*y+3*x*f(x))=f(2*x*y)+f(x^2)",
+        "f(-5*x*y^2-4*y*f(y))=f(y^2)+f(-5*x*y^2)",
+        "f(x^2*y^3+2*y-7*x*f(x))=f(x^2*y^3+2*y)+f(x^2)",
+        "f(2*x^3+1+5*y*f(y))-f(2*x^3+1)=f(y^2)",
+    ] {
+        let (l,r,out)=run(eq,2);
+        assert_eq!(out.status,"complete","{eq}");
+        assert_eq!(out.kernel.range_form().unwrap().name(),"shift_polar");
+        assert_eq!(out.families.len(),2);
+        check_families(eq,&l,&r,&out);
+        assert!(fe_solver::solve::report(&out).contains("移動部分群の逆偏極"));
+    }
+}
