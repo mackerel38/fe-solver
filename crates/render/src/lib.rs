@@ -1353,6 +1353,14 @@ pub fn fmt_range(form:&fe_kernel::RangeForm)->Vec<String>{
         Mirror{roots,abs,..}=>roots.iter().map(|t|format!("f(t) = ({t})·t")).chain(abs.iter().map(|m|format!("f(t) = ({m})·|t|"))).collect(),
         Fibers{free:true,b,d,..}=>vec!["f(t) = 0".into(),format!("f(t) = ({})·t+C（C は任意の実数）",d/b)],
         ShiftPolar{roots,..}|Fibers{roots,..}=>roots.iter().map(|t|format!("f(t) = ({t})·t")).collect(),
+        PowerShift{slopes,point,..}=>{
+            let mut v:Vec<String>=match slopes {
+                None=>vec!["f(t)=mt（m は任意の実数）".into()],
+                Some(ms)=>ms.iter().map(|m|format!("f(t)=({m})·t")).collect(),
+            };
+            if let Some(c)=point {v.push(format!("f(0)={c}, f(t)=0 (t≠0)"))}
+            v
+        }
         RayQuotient{slopes,a,k,n,..}=>{
             let ms = match slopes {
                 None => "任意の実数".to_owned(),
@@ -1432,7 +1440,7 @@ c≠0 なら H=ℝ。2G(x²)=g(x²)+cx² より D(x)=g(x)−cx は加法的で D
         Mirror{b,d,mixed,product,..}=>{
             let w=if *product {"f(x)"} else {"x"};
             let origin=if *product {"x=0 で U(0)+bc f(y)=0 が全 y で成立するので c=0。"}
-                else {"U が f の値を含む場合 x=0 で U(0)=0 より c=0。U=a x^n の場合、c≠0 なら a x^(n−1)=−bc の非零実根をとり y=0 とすると V(x)=0 となり矛盾。"};
+                else {"U が f の値を含む場合 x=0 で U(0)=0 より c=0。U=a x^j（j は正の偶数）の場合、c≠0 なら a x^(j−1)=−bc の非零実根をとり y=0 とすると V(x)=0 となり矛盾。"};
             let cases=if *mixed {"V=k x^p f(x)^q（p,q は正の奇数）。U は偶数乗の非零倍またはその非零倍に f を施したものの非零倍。従って V は偶関数で f は奇関数。全 t で f(ht)=f(t) なら U(hx) は U(x) と同じか h の冪倍なので V(hx)=V(x)。よって h^p=1 で h=1、単射。"}
                 else {"V=k x^n（n は正の偶数）。全 t で f(ht)=f(t) なら f(U(hx))=f(U(x))（U は x と f(x) の単項式、または f(l x^j) の定数倍）なので h^n=1。ゆえに単射か偶関数である。
 単射なら U が x の偶数乗またはその定数倍に f を施した型では (x,y) と (−x,−y) から W(x)f(y)=W(−x)f(−y)。従って f(−y)/f(y) は非零 y で一定で、単射性より −1。U=a x^j f(x)^s（s>0）なら U(−x)=U(x) から |f(−x)|=|f(x)| となり同じ結論。
@@ -1520,7 +1528,12 @@ D の隣接する三項では両端の和が中央の二倍なので B も同じ
 
 【検算】y≠0 と y=0 のそれぞれで十分大きい x を入れれば ak m²=b m^n, amc=b c^n が必要。前者から m=0 または m^(n−2)=ak/b。c=0 ならこれだけで原式が恒等的に成立する。
 c≠0 なら m≠0, c^(n−1)=m^(n−1)/k。ac<0 では y=0, h x^n=−ac で左辺 c に対して右辺零となり不可。ac>0 なら amk>0 でもあり、左辺の引数は y=0 でも y≠0 でも常に正。従って上の二等式により原式は成立する。"),
-        EvenShift{a,b,k,n,..}=>format!("独立な一変数奇数次多項式はそれぞれ全射なので変数を取り直す。
+        PowerShift{a,b,k,n,..}=>format!("【偶数冪の逆移動】変数交換を許し f(P+a f(k x^n))=f(P)+b f(x)^n、a={a}, b={b}, k={k}, n={n}。x≠0 を固定すると P は他変数について奇数次なので任意の t を取る。
+原点以外で恒等的に零なら c=f(0)≠0 が可能なのは P(0,y) が恒等的に零で bc^(n−1)=−1 のときに限る。実際、非定数なら 0, −ac 以外の値を取って矛盾し、定数なら定数項がないので零。逆も代入で成立。
+以下、非零点で非零値を取るとする。g=a f とし H を g(k x^n) (x≠0) で生成される加法群とする。移動の合成と逆により g(t+h)=g(t)+T(h) (h∈H) で T は非零加法写像。±x 比較で g(x)²=g(−x)²。T(h)≠0 とし x+h で比較すると (g(x)+T(h))²=(g(−x)−T(h))²、従って g は奇関数で g(0)=0。よって H は像全体で生成され、T=g|H。
+G=g∘g も H に沿って加法的で G(k x^n)=b a^(1−n)g(x)^n。従って適当な符号を掛けた G は正の半直線上で非負、負の半直線上で非正。H が稠密でなければ H=dZ (d>0、正元の下限を取る)。g(d)=md (m は非零整数) なので G(d)=m²d。k x₁^n, k x₂^n を k と同符号の ±d, ±2d に取ると有理数 g(x₂)/g(x₁) の n 乗が 2 となり矛盾。
+ゆえに H は稠密。G|H は符号を調整すれば単調かつ加法的なので G(h)=λh（固定した正元と h の整数倍を比較）。任意の実数 u を H の点で上下から挟み、差の符号と移動式を使えば G(u)=λu。λ≠0。従って g(x)²=Cx²。g(x+h)² から g(x)² と g(h)² を引くと g(x)g(h)=Cxh なので f(x)=mx。代入して akm²=bm^n が必要十分。"),
+        EvenShift{a,b,k,n,..}=>format!("独立な奇数次多項式の場合は全射性で変数を取り直す。積を含む切片の場合、y≠0 でのみ他変数の奇数次多項式が全射となるので、まず下式を y≠0 に限る。この場合 b≠−1 かつ y=0 で基点は零なので、原点以外で零なら f(0)=0。非自明なら次段の D の生成元は y≠0 に限ってよい。周期の比較で除く y=0,−p に対応する差は高々二値で、任意の非零 t の正整数倍を選んで避ければ T(t)=0 となる。半直線上の零も原点以外で十分。従って周期はなく、±y の平方比較は y=0 で自明なので奇性を得る。これで y=0 でも下式が成立し、以下の全域の場合に帰着する。
 a={a}, b={b}, k={k}, n={n} とすると f(x+a f(y)^n)=f(x)+b f(k y^n)。以下、零関数でないとする。
 
 D を a f(y)^n 全体で生成される非自明な加法群とする。平行移動の合成・逆から、t∈D に対し f(x+t)=f(x)+T(t) となる加法写像 T:D→R がある。特に T(a f(y)^n)=b f(k y^n)。

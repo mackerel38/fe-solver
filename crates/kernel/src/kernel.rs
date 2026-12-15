@@ -2563,8 +2563,8 @@ impl Kernel {
             RayDifference{m,..}=>vec![zero,x.scale(m)],
             Polarized{roots,..}|ImagePencil{roots,..}|ImageGroup{roots,..}=>roots.iter().map(|(m,h)|x.scale(m).add(&Poly::constant(h.clone()))).collect(),
             GraphPair{roots,u,h:d,..}|Reciprocal{roots,u,d,..}=>roots.iter().map(|m|x.sub(&Poly::constant(u.clone())).scale(m).sub(&Poly::constant(d.clone()))).collect(),
-            RayQuotient{slopes:None,..}=>vec![x.mul(&Poly::f(zero))],
-            RayQuotient{slopes:Some(roots),..}|
+            PowerShift{slopes:None,..}|RayQuotient{slopes:None,..}=>vec![x.mul(&Poly::f(zero))],
+            PowerShift{slopes:Some(roots),..}|RayQuotient{slopes:Some(roots),..}|
             SquareCommute{roots,..}|ImagePivot{roots,..}|EvenShift{roots,..}|SquareShift{roots,..}|SlicePair{roots,..}|Character{roots,..}=>roots.iter().map(|t|x.scale(t)).collect(),
             Orbit{a,b,c,d,..}=>if b*c*c==a*a*d {vec![zero,x.scale(&(c/a))]}else{vec![zero]},
             UpperRay{scale,..}=>vec![x.scale(scale)],
@@ -2574,6 +2574,9 @@ impl Kernel {
         let families=polys.iter().map(|g|self.verify_solution(g)).collect::<R<Vec<_>>>()?;
         let name=form.name();
         let mut piecewise=vec![];
+        if let PowerShift{point:Some(c),..}=&form {
+            piecewise.push(self.verify_piecewise(vec![crate::poly::q(0)],vec![Poly::zero(),Poly::constant(c.clone()),Poly::zero()])?);
+        }
         if let Mirror{abs:Some(m),..}=&form {
             let line=x.scale(m);
             piecewise.push(self.verify_piecewise(vec![crate::poly::q(0)],vec![line.neg(),Poly::zero(),line])?);

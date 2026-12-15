@@ -1,6 +1,7 @@
 //! Root-only exact classifications, not lemma facts. All matches compare the
 //! entire equation, up to a nonzero scalar and moving terms across the equals
 //! sign. See docs/TACTICS.md for the three necessity and converse proofs.
+mod power_shift;
 mod shift_polar;
 mod mirror;
 mod fibers;
@@ -18,6 +19,7 @@ use num_traits::{One,Signed};
 /// No public mechanism accepts one of these descriptions as a proof.
 #[derive(Clone,Debug,PartialEq,Eq)]
 pub enum RangeForm {
+    PowerShift {a:Q,k:Q,b:Q,n:u32,slopes:Option<Vec<Q>>,point:Option<Q>},
     ShiftPolar {reverse:bool,a:Q,roots:Vec<Q>},
     Mirror {b:Q,d:Q,mixed:bool,product:bool,roots:Vec<Q>,abs:Option<Q>},
     Fibers {p:u32,a:Q,b:Q,d:Q,free:bool,roots:Vec<Q>},
@@ -41,7 +43,7 @@ pub enum RangeForm {
 }
 impl RangeForm {
     pub fn name(&self)->&'static str {
-        match self {Self::ShiftPolar{..}=>"shift_polar",Self::Mirror{..}=>"mirror",Self::Fibers{..}=>"fibers",Self::ImagePencil{..}=>"image_pencil",Self::Polarized{..}=>"polarized",Self::RayDifference{..}=>"ray_difference",Self::ImageGroup{..}=>"image_group",Self::GraphPair{..}=>"graph_pair",Self::Reciprocal{..}=>"reciprocal",Self::SquareCommute{..}=>"square_commute",Self::ImagePivot{..}=>"image_pivot",Self::RayQuotient{..}=>"ray_quotient",Self::EvenShift{..}=>"even_shift",Self::SquareShift{..}=>"square_shift",Self::SlicePair{..}=>"slice_pair",Self::Character{..}=>"product_character",Self::Orbit{..}=>"product_orbit",Self::UpperRay{..}=>"upper_ray",Self::Multiplier{..}=>"multiplier_group",Self::Idempotent{..}=>"image_retraction"}
+        match self {Self::PowerShift{..}=>"power_shift",Self::ShiftPolar{..}=>"shift_polar",Self::Mirror{..}=>"mirror",Self::Fibers{..}=>"fibers",Self::ImagePencil{..}=>"image_pencil",Self::Polarized{..}=>"polarized",Self::RayDifference{..}=>"ray_difference",Self::ImageGroup{..}=>"image_group",Self::GraphPair{..}=>"graph_pair",Self::Reciprocal{..}=>"reciprocal",Self::SquareCommute{..}=>"square_commute",Self::ImagePivot{..}=>"image_pivot",Self::RayQuotient{..}=>"ray_quotient",Self::EvenShift{..}=>"even_shift",Self::SquareShift{..}=>"square_shift",Self::SlicePair{..}=>"slice_pair",Self::Character{..}=>"product_character",Self::Orbit{..}=>"product_orbit",Self::UpperRay{..}=>"upper_ray",Self::Multiplier{..}=>"multiplier_group",Self::Idempotent{..}=>"image_retraction"}
     }
 }
 // A nonconstant odd degree polynomial in the indicated variable only is onto.
@@ -88,6 +90,7 @@ pub(crate) fn classify(lhs:&Poly,rhs:&Poly)->Option<RangeForm>{
         if let Some(form)=ray_difference::classify(arg,&right){return Some(form)}
         if let Some(form)=polarized::classify(arg,&right){return Some(form)}
         if let Some(form)=mirror::classify(arg,&right){return Some(form)}
+        if let Some(form)=power_shift::classify(arg,&right){return Some(form)}
         if let Some(form)=shift_polar::classify(arg,&right){return Some(form)}
         for (i,j) in [(0,1),(1,0)]{
             let x=Poly::var(i);
@@ -181,11 +184,15 @@ fn even_shift(arg: &Poly, right: &Poly) -> Option<RangeForm> {
         let [(Atom::F(u), n)] = mon.factors() else { continue };
         if !(2..=16).contains(n) || n % 2 != 0 || u.terms().len() > 16 { continue; }
         let p = arg.sub(&Poly::f((**u).clone()).pow(*n).scale(a));
-        if !((onto(&p,0) && onto(u,1)) || (onto(&p,1) && onto(u,0))) { continue; }
+        let punctured = (0..=1).any(|i| **u == Poly::var(i) && slices(&p,1-i)
+            && p.terms().iter().all(|(m,_)|m.factors().iter().any(|(v,_)|v==&Atom::Var(i))));
+        if !(punctured || (onto(&p,0) && onto(u,1)) || (onto(&p,1) && onto(u,0))) { continue; }
         if u.terms().iter().any(|(m,_)| m.degree() > 32) { continue; }
         let rem = right.sub(&Poly::f(p));
         let [(m,b)] = rem.terms() else { continue };
         let [(Atom::F(z),1)] = m.factors() else { continue };
+        // On punctured slices b=-1 also allows nonzero values only at zero.
+        if punctured && b == &crate::poly::q(-1) {continue}
         let power = u.pow(*n);
         let k = z.leading_coeff()? / power.leading_coeff()?;
         if **z != power.scale(&k) { continue; }

@@ -2187,3 +2187,42 @@ fn shift_polar_reverse_requires_same_base_and_square() {
         assert!(!bad.conclude().complete);
     }
 }
+
+#[test]
+fn power_shift_checks_the_slice_exponent_point_and_entire_residual() {
+    use fe_kernel::RangeForm;
+    let p=x().mul(&y()).scale(&q(3));
+    let make=|p:Poly,n:u32| (f(p.add(&f(x().pow(n)).scale(&q(4)))), f(p).add(&f(x()).pow(n)));
+    let (l,r)=make(p.clone(),4);
+    let mut k=Kernel::new(l.clone(),r.clone()).unwrap();
+    assert_eq!(k.classify_range().unwrap(),"power_shift");
+    assert!(matches!(k.range_form(),Some(RangeForm::PowerShift{slopes:Some(ms),point:Some(t),..})
+        if *ms==vec![q(0),q(2),q(-2)] && *t==q(-1)));
+    assert_eq!(k.conclude().pw_families.len(),1);
+    assert!(k.verify_piecewise(vec![q(0)],vec![c(0),c(1),c(0)]).is_err());
+    for (a,b) in [
+        make(x().mul(&y().pow(2)),4),make(p.clone(),3),
+        (l.clone(),r.add(&c(1))),
+        (l.clone(),f(p.clone()).add(&f(x()).pow(2))),
+        (l,f(p.add(&c(2))).add(&f(x()).pow(4))),
+    ] {
+        let mut bad=Kernel::new(a,b).unwrap();
+        assert!(bad.classify_range().is_err());
+        assert!(!bad.conclude().complete);
+    }
+}
+
+#[test]
+fn punctured_even_shift_excludes_free_point_and_even_slices() {
+    let make=|p:Poly,b:i64| (f(p.add(&f(y()).pow(2).scale(&q(2)))),
+        f(p).add(&f(y().pow(2)).scale(&q(b))));
+    let (l,r)=make(x().mul(&y()),8);
+    let mut k=Kernel::new(l,r).unwrap();
+    assert_eq!(k.classify_range().unwrap(),"even_shift");
+    assert_eq!(k.conclude().families.len(),3);
+    for (a,b) in [make(x().mul(&y()),-1),make(x().pow(2).mul(&y()),8)] {
+        let mut bad=Kernel::new(a,b).unwrap();
+        assert!(bad.classify_range().is_err());
+        assert!(!bad.conclude().complete);
+    }
+}

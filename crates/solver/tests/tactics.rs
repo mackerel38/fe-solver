@@ -1381,3 +1381,35 @@ fn tactic_shift_polar_reverse_signed_and_swapped_slices() {
         assert!(fe_solver::solve::report(&out).contains("移動部分群の逆偏極"));
     }
 }
+
+#[test]
+fn tactic_power_shift_coefficients_and_swapped_punctured_slices() {
+    for (eq,name,lines,points) in [
+        ("f(2*x*y+3*f(2*x^2))=f(2*x*y)+6*f(x)^2","power_shift",1,1),
+        ("f(-2*y*x+4*f(y^4))=f(-2*x*y)+f(y)^4","power_shift",3,1),
+        ("f(3*y^3+2*x*y-2*f(-2*x^4))=f(3*y^3+2*x*y)+f(x)^4","power_shift",3,0),
+        ("f(5*x^3+3*f(2*y^2))=f(5*x^3)-6*f(y)^2","power_shift",1,0),
+        ("f(2*x*y+3*f(x)^2)=f(2*x*y)+6*f(2*x^2)","even_shift",3,0),
+        ("f(-3*y*x^3-2*f(y)^4)=f(-3*y*x^3)+32*f(-y^4)","even_shift",3,0),
+    ] {
+        let (l,r,out)=run(eq,2);
+        assert_eq!(out.status,"complete","{eq}");
+        assert_eq!(out.kernel.range_form().unwrap().name(),name,"{eq}");
+        assert_eq!(out.families.len(),lines,"{eq}");
+        assert_eq!(out.pw_families.len(),points,"{eq}");
+        check_families(eq,&l,&r,&out);
+    }
+}
+
+#[test]
+fn mirror_explains_distinct_even_degrees() {
+    for eq in ["f(3*x^6+2*x*f(y))=6*x^4+f(8*x*y)",
+               "f(5*y^4-3*y*f(x))=2*y^8+f(7*x*y)"] {
+        let (_,_,out)=run(eq,2);
+        assert_eq!(out.status,"complete");
+        let text=fe_solver::solve::report(&out);
+        assert!(text.contains("U=a x^j（j は正の偶数）"));
+        assert!(text.contains("a x^(j−1)=−bc"));
+        assert!(text.contains("V=k x^n（n は正の偶数）"));
+    }
+}
