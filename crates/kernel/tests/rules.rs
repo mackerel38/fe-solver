@@ -1950,3 +1950,34 @@ fn pencil_and_inverse_guards() {
         assert!(!k.conclude().complete);
     }
 }
+
+#[test]
+fn field_map_retraction_and_homogeneous_residual_guards() {
+    use fe_kernel::ArbPiece::{FieldMap, Free};
+    let xy=x().mul(&y());
+    let product=f(x()).mul(&f(y()));
+    let check=|l:Poly,r:Poly,residual:bool,scale:Q| {
+        let k=Kernel::new(l,r).unwrap();
+        let p=FieldMap{scale,residual};
+        assert!(k.verify_arbitrary(vec![q(0)],vec![p.clone(),Free,Free]).is_err());
+        assert!(k.verify_arbitrary(vec![q(0)],vec![p.clone()]).is_err());
+        k.verify_arbitrary(vec![],vec![p]).is_ok()
+    };
+    let u=f(xy.clone()).scale(&q(-3)).add(&f(x()).pow(2));
+    let v=product.scale(&q(-3)).add(&f(x()).pow(2));
+    assert!(check(f(u.clone()),v.clone(),false,q(1)));
+    assert!(!check(f(u.clone()),v.clone(),false,q(0)));
+    assert!(!check(f(u.clone()),v.add(&x()),false,q(1)));
+    assert!(!check(f(u),v,true,q(1)));
+    // Multiplicativity does not permit distributing over a sum of raw inputs.
+    assert!(!check(f(x().add(&y())),f(x()).add(&f(y())),false,q(1)));
+    assert!(check(f(x().mul(&f(y()).add(&c(2)))),product.add(&f(x()).scale(&q(2))),false,q(1)));
+    let arg=xy.scale(&q(3)).add(&product);
+    assert!(check(f(arg.clone()),product.scale(&q(2)),true,qf(1,2)));
+    assert!(!check(f(arg.clone()),product.scale(&q(2)),true,q(1)));
+    assert!(!check(f(arg),product.scale(&q(2)),false,qf(1,2)));
+    assert!(check(f(xy.neg().sub(&product)),product.neg(),true,q(1)));
+    // Opposite signs can cancel, even when the exponents agree.
+    assert!(!check(f(xy.sub(&product)),product.clone(),true,q(1)));
+    assert!(!check(f(xy.add(&f(x()))),product,true,q(1)));
+}

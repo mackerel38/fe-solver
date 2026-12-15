@@ -3,7 +3,7 @@
 
 use fe_kernel::poly::{q, qf};
 use fe_kernel::{AddKind, Kernel, Poly, Q};
-use num_traits::Zero;
+use num_traits::{Signed,Zero};
 use fe_solver::parse::parse_general;
 use fe_solver::problems::load_problems;
 use fe_solver::solve::{solve, SolveOutput};
@@ -100,6 +100,11 @@ fn arb_member(fam: &fe_kernel::ArbFamily, seed: u64) -> impl Fn(&Q) -> Q + '_ {
         match &fam.pieces()[idx] {
             // 独立な有理数テスト。固定範囲外の素数の対数を交換、または一つを零化。
             // 素数の対数は一意分解から Q 上独立なので実際にこの族の元に延長可能。
+            // Every retraction fixes algebraic magnitudes, hence on Q the
+            // projected part is the input and the residual is its sign.
+            ArbPiece::FieldMap {scale,residual} => {
+                if *residual {scale * t.signum()} else {scale * t}
+            }
             ArbPiece::LogMap {scale,bound,projection} => {
                 if t.is_zero() { return Q::zero(); }
                 let p = (2i64..).filter(|&p| p > *bound as i64 && (2..p).all(|i| p%i != 0))

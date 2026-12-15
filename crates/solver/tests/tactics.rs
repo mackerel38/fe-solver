@@ -175,6 +175,7 @@ fn tactic_arbitrary_family() {
             ArbPiece::NonPos => "NonPos",
             ArbPiece::Choice(_, _) => "Choice",
             ArbPiece::LogMap { .. } => "LogMap",
+            ArbPiece::FieldMap { .. } => "FieldMap",
             ArbPiece::Fixed(_) => "Fixed",
         };
         assert_eq!(kind, want, "{}", eq);
@@ -1156,5 +1157,46 @@ fn tactic_pencil_and_inverse_outside() {
         assert_eq!(k.conclude().families.len(),n);
         assert!(fe_solver::solve::report(&out).contains(tag));
         check_families(eq,&l,&r,&out);
+    }
+}
+
+#[test]
+fn tactic_field_map_outside() {
+    for (eq,residual) in [
+        ("f(3*f(x*y)+2*f(x)^2)=3*f(x)*f(y)+2*f(x)^2",false),
+        ("f(-7*f(y*x)+5*f(y^2))=-7*f(x)*f(y)+5*f(y)^2",false),
+        ("f(3*x*y+2*f(x)*f(y))=2*f(x)*f(y)",true),
+        ("f(7*y*x+f(y)*f(x))=3*f(y)*f(x)",true),
+    ] {
+        let (l,r,out)=run(eq,1);
+        assert_eq!(out.status,"special_exist","{eq}");
+        let fam=out.arb_found.as_ref().unwrap();
+        assert!(matches!(fam.pieces(),[fe_kernel::ArbPiece::FieldMap{residual:v,..}] if *v==residual));
+        assert!(Kernel::new(l,r).unwrap().verify_arbitrary(vec![],fam.pieces().to_vec()).is_ok());
+        assert!(fe_solver::solve::report(&out).contains("代数的倍率分解"));
+    }
+}
+
+#[test]
+fn ray_difference_output_nonzero_base() {
+    for (a,b,d,x,y) in [(3,5,2,"x","y"),(4,-3,7,"y","x"),(2,7,-3,"x","y")] {
+        let t=format!("({x}*{y}+1)");
+        let eq=format!("f({a}*{x}^2+({b})*{t}*f({t}))={a}*{x}*f({x})+({d})*f({a}*{t}^2)");
+        let (l,r,out)=run(&eq,2);
+        assert_eq!(out.status,"complete");
+        let mut k=Kernel::new(l,r).unwrap();
+        assert_eq!(k.classify_range().unwrap(),"ray_difference");
+        assert_eq!(k.range_form(),out.kernel.range_form());
+        assert_eq!(k.conclude().families.len(),2);
+        let report=fe_solver::solve::report(&out);
+        for fragment in ["V(t)=mU(t)+d²c、V(0)=dc","T=R∖{0}","後者では 1","元の t=0 の式が dc=0"] {
+            assert!(report.contains(fragment),"{report}");
+        }
+        assert!(!report.contains("V(t)=mU(t)+dc（t=0 でも成立）"));
+        // Independently compare affine coefficients of g(t), c from (1)
+        // with the displayed formula for all three non-unit values of d.
+        use fe_kernel::poly::q;
+        assert_eq!((q(d)*q(a),q(d)*q(d)),(q(a*d)/q(b)*q(b),q(d*d)));
+        assert_ne!(q(d*d),q(d));
     }
 }

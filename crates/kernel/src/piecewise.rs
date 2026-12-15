@@ -156,6 +156,8 @@ pub enum ArbPiece {
     /// 全域に一つだけ置ける相関つきの自由度。点別に独立ではない。
     /// 対数空間の基底上で選ぶ乗法的な写像の定数倍（verify_log 参照）。
     LogMap { scale: Q, bound: u8, projection: bool },
+    /// 実代数的数の対数への射影を使う全域専用の族。verify_field 参照。
+    FieldMap { scale: Q, residual: bool },
     Choice(Poly, Poly),
 }
 
@@ -284,7 +286,7 @@ fn expand(p: &Poly, breaks: &[Q], pieces: &[ArbPiece], sx: i32, sy: i32, budget:
                                 out.push(Case { value, conds: conds.clone(), choices });
                             };
                             match pc {
-                                ArbPiece::LogMap { .. } => return None,
+                                ArbPiece::FieldMap { .. } | ArbPiece::LogMap { .. } => return None,
                                 ArbPiece::Fixed(g) => push(g.subst_vars(&[v.clone()]), None),
                                 ArbPiece::Free => push(syms.get(v, i, None), None),
                                 ArbPiece::NonNeg => push(syms.get(v, i, Some(2)), None),
@@ -604,8 +606,107 @@ fn verify_log(lhs: &Poly, rhs: &Poly, scale: &Q, bound: u8, projection: bool) ->
 }
 
 
+// K = real algebraic numbers. Choose any Q-linear retraction A of R onto
+// log(K_{>0}). Write x = r a, with a=exp(A(log|x|))>0 algebraic,
+// r=x/a, and at x=0 take a=1,r=0. Similarly y=s b. R(t)=t/|P(t)|
+// for nonzero t, P(t)=sgn(t)exp(A(log|t|)); R(0)=P(0)=0.
+// Both are multiplicative. P fixes K and R discards positive factors in K.
+// They are NOT assumed additive. See docs/TACTICS.md for quantifiers.
+fn verify_field(lhs: &Poly, rhs: &Poly, scale: &Q, residual: bool) -> Result<(), String> {
+    if scale.is_zero() {
+        return Err("零倍率".into());
+    }
+    // Bound formal degrees even for nested inputs. Each variable contributes
+    // at most 2 to degree, neither rewrite increases it.
+    fn cost(p: &Poly) -> Option<u32> {
+        let mut max = 0;
+        for (m, _) in p.terms() {
+            let mut sum = 0u32;
+            for (a, n) in m.factors() {
+                let w = match a {
+                    Atom::Var(0..=1) => 2u32,
+                    Atom::F(t) => cost(t)?.max(1),
+                    _ => return None,
+                };
+                sum = sum.checked_add(w.checked_mul(*n)?)?;
+                if sum > 64 {
+                    return None;
+                }
+            }
+            max = max.max(sum);
+        }
+        Some(max)
+    }
+    let diff = lhs.sub(rhs);
+    cost(&diff).ok_or("形式次数の上限")?;
+    let mut valid = true;
+    let remainder =
+        diff.transform(&mut |atom| match atom {
+            // For P use formal variables x,y,P(x),P(y). For R use r,s,a,b.
+            Atom::Var(i @ 0..=1) => {
+                if residual {
+                    Poly::var(i).mul(&Poly::var(i + 2))
+                } else {
+                    Poly::var(i)
+                }
+            }
+            Atom::F(t) => {
+                let Some((lead, c)) = t.terms().first() else {
+                    return Poly::zero();
+                };
+                let degree = |m: &crate::poly::Mono| {
+                    let mut d = [0; 2];
+                    for (a, n) in m.factors() {
+                        if let Atom::Var(i @ 0..=1) = a {
+                            d[*i as usize] = *n
+                        }
+                    }
+                    d
+                };
+                let d = degree(lead);
+                if !t.terms().iter().all(|(m, k)| {
+                    degree(m) == d && (!residual || k.is_positive() == c.is_positive())
+                }) {
+                    valid = false;
+                    return Poly::zero();
+                }
+                if residual {
+                    // t=r^i s^j H(a,b); H is strictly signed, even if r or s is 0.
+                    let mon = Poly::var(0).pow(d[0]).mul(&Poly::var(1).pow(d[1]));
+                    if c.is_positive() {
+                        mon.scale(scale)
+                    } else {
+                        mon.scale(scale).neg()
+                    }
+                } else {
+                    // t=x^i y^j H(P(x),P(y)), H in K, possibly zero.
+                    t.transform(&mut |a| match a {
+                        Atom::Var(i @ 0..=1) => Poly::var(i + 2),
+                        _ => Poly::from_atom(a),
+                    })
+                    .scale(scale)
+                }
+            }
+            _ => {
+                valid = false;
+                Poly::zero()
+            }
+        });
+    if valid && remainder.is_zero() {
+        Ok(())
+    } else {
+        Err("代数的倍率分解で確認できない".into())
+    }
+}
 /// 任意の区間をもつ族が方程式 lhs = rhs の解であることを確かめる（開区間の少なくとも 1 つが任意の値であること）
 pub(crate) fn verify_arbitrary(lhs: &Poly, rhs: &Poly, breaks: &[Q], pieces: &[ArbPiece]) -> Result<(), String> {
+    if let [ArbPiece::FieldMap { scale, residual }] = pieces {
+        if !breaks.is_empty() { return Err("代数的倍率型は全域専用".into()); }
+        return verify_field(lhs,rhs,scale,*residual);
+    }
+    if pieces.iter().any(|p| matches!(p,ArbPiece::FieldMap { .. })) {
+        return Err("代数的倍率型を他の区間とは併用できない".into());
+    }
     if let [ArbPiece::LogMap { scale, bound, projection }] = pieces {
         if !breaks.is_empty() { return Err("対数基底型は全域専用".into()); }
         return verify_log(lhs,rhs,scale,*bound,*projection);

@@ -763,7 +763,7 @@ fn piece_within(g: &Poly, pc: &fe_kernel::ArbPiece, lo: &Option<Q>, hi: &Option<
     use fe_kernel::ArbPiece;
     use num_traits::{Signed, Zero};
     match pc {
-        ArbPiece::LogMap { .. } => false,
+        ArbPiece::FieldMap { .. } | ArbPiece::LogMap { .. } => false,
         ArbPiece::Fixed(h) => h == g,
         ArbPiece::Free => true,
         ArbPiece::Choice(a, b) => a == g || b == g,
@@ -939,13 +939,16 @@ pub fn fmt_arb(fam: &fe_kernel::ArbFamily) -> String {
     let n = Names::plain();
     let br = fam.breaks();
     let pcs = fam.pieces();
+    if let [ArbPiece::FieldMap {scale,residual}] = pcs {
+        return format!("K を実代数的数体、A を実数から log(K の正元) への任意の有理線形射影（像上で恒等）とする。t≠0 で a(t)=exp(A(log|t|))、a(0)=1 として f(t)=({scale})·{}", if *residual {"t/a(t)"} else {"sgn(t) a(t)（sgn(0)=0）"});
+    }
     if let [ArbPiece::LogMap {scale,bound,projection}] = pcs {
         return format!("f(0)=0、t≠0 で f(t)=({}) sgn(t) exp(A(log|t|))。A は 1 から {} までの自然数の対数を固定する任意の有理線形{}",
                        scale,bound,if *projection {"射影（A²=A）"} else {"対合（A²=I）"});
     }
     let desc = |p: &ArbPiece| -> (bool, String) {
         match p {
-            ArbPiece::LogMap { .. } => unreachable!(),
+            ArbPiece::FieldMap { .. } | ArbPiece::LogMap { .. } => unreachable!(),
             ArbPiece::Fixed(g) => (true, fmt_poly(g, &n)),
             ArbPiece::Free => (false, "任意の値".into()),
             ArbPiece::NonNeg => (false, "0 以上の任意の値".into()),
@@ -1014,6 +1017,14 @@ pub fn fmt_arb(fam: &fe_kernel::ArbFamily) -> String {
 
 /// 任意の区間をもつ族による病的な解の存在の説明（検証核の検証 verify_arbitrary の内容）
 pub fn render_arb_exist(_k: &Kernel, fam: &fe_kernel::ArbFamily) -> String {
+    if let [fe_kernel::ArbPiece::FieldMap {residual,..}] = fam.pieces() {
+        let rule=if *residual {
+            "r=x/a(x), s=y/a(y) とおく。R(t)=t/a(t) は r,s を固定し、正の実代数的数を 1 に写す。各引数は零か r^i s^j H(a(x),a(y)) で H の非零係数は同符号。H は符号一定の非零代数的数なので、R の値は r^i s^j に H の符号を掛けたもの。"
+        } else {
+            "P(t)=sgn(t) a(t) は値が K に属し K 上で恒等。各引数は零か x^i y^j H(P(x),P(y)) で H は有理係数多項式。その値は K に属するので、P の値は P(x)^i P(y)^j H(P(x),P(y))。H が零でもよい。"
+        };
+        return format!("【病的な解の存在：代数的倍率分解】\n{}。倍率を除いた写像は A の加法性から乗法的で、零を零に写す。{rule}内側からこの変換と倍率の乗算を行うと、両辺は形式多項式として一致する。\n正の代数的数は正の整数乗根で閉じるので対数は可算な有理ベクトル空間。その基底を実数のハメル基底に延長し、補った各基底元を独立に 0 または log 2 に写せる。非零倍率ゆえ異なる射影は異なる解を与え、連続体濃度より多いため有限区分多項式では尽くせない。全解の決定ではない。\n",fmt_arb(fam));
+    }
     if let [fe_kernel::ArbPiece::LogMap {projection,..}] = fam.pieces() {
         return format!("【病的な解の存在】\n{}。\n倍率を除いた関数を χ とすると、χ は零も含めて乗法的で χ(χ(t))={}。χ の引数を内側から単項式に整理し、係数は分子・分母が固定範囲内なので不変、変数には乗法性と合成則を使う。x,y,χ(x),χ(y) の多項式として両辺は一致する。固定する有限個の対数の張る空間の基底を実数のハメル基底に延長し、残りの各基底元ごとに保存または{}を選べる。解は連続体濃度を超え、有限区分多項式で表せないものを含む。全解の決定ではない。\n",
             fmt_arb(fam), if *projection {"χ(t)"} else {"t"}, if *projection {"零化"} else {"符号反転"});
@@ -1343,12 +1354,12 @@ fn render_range(k:&Kernel,form:&fe_kernel::RangeForm)->String{
             format!("a={a}, b={b}, d={d}, m={m}, U(t)=b·{u}, V(t)=d·{v} とおく。変数の順を必要なら交換する。
 各 x≠0 を固定するともう一変数の奇数次多項式は全射（非負半直線の型では正係数の偶数乗単項式が [0,∞) を走る）。従って
  f(a x²+U(t))=a x f(x)+V(t)   (x≠0, t∈R)。
-元の x=0 の式はこの形の一部だけでもよい。c=f(0), g(x)=x f(x), u=U(0), v=V(0) とする。
+元の x=0 の式はこの形の一部だけでもよい。c=f(0), g(x)=x f(x), 通常 T=R とし、U=b g, V=d f(a t²) の型だけ T=R∖{{0}} とする。基準 t₀ は通常 0、後者では 1。u=U(t₀), v=V(t₀) とする。
  (1) f(a x²+u)=a g(x)+v  (x≠0)。
-出力が比例する型では V=mU。残る U=b g, V=d f(a t²) の型では (1) と u=0 により V(t)=mU(t)+dc（t=0 でも成立）。よって常に ΔV=mΔU。
+出力が比例する型では V=mU。残る型では元の t=0 の式から f(a x²)=a g(x)+dc (x≠0)。従って t≠0 で V(t)=mU(t)+d²c、V(0)=dc。以後 T 内に限ればいずれも ΔV=mΔU。
 
-H を U の値の差が生成する加法群とする。H=0 なら、U=b g のとき原点以外 f=0 で、(1) または原式の x=0 から c=0。残る型では正の半直線で |f| が一定で |c| に等しく、(1) の左辺は x が大きいとき有界なので c=0。(1) で負側も零。
-以下 H≠0。E(z)=f(z)−mz とおく。各 U(t)−u は E の半直線 (u,∞) 上の周期である（両端がこの範囲に入る場合）。和を正の移動から負の移動の順に実行すれば途中も範囲内なので、全 h∈H で f(z+h)=f(z)+mh が両端>u のとき成立。
+H を T 上の U の値の差が生成する加法群とする。H=0 なら、T が原点を含まない型では全 x≠0 で g(x)=K が一定、K/(a x²)=aK+dc より K=c=0。通常の U=b g のとき原点以外 f=0 で、(1) または原式の x=0 から c=0。残る型では正の半直線で |f| が一定で |c| に等しく、(1) の左辺は x が大きいとき有界なので c=0。(1) で負側も零。
+以下 H≠0。E(z)=f(z)−mz とおく。各 U(t)−u (t∈T) は E の半直線 (u,∞) 上の周期である（両端がこの範囲に入る場合）。和を正の移動から負の移動の順に実行すれば途中も範囲内なので、全 h∈H で f(z+h)=f(z)+mh が両端>u のとき成立。
 
 【混合差分】十分大きな r,s に対し、ある非零定数 L で L(f(r)−f(s))∈H。さらにある非零整数 N で N H·H⊂H。実際、
 ・U=b g なら (1) より L=b/a。U=b f(t) または b f(t²) なら L=b で、(1) より ab(g(r)−g(s))∈H。いずれも非零有理数 B で BΔg∈H だから h,k∈H に対し大きい z で B[g(z+h+k)−g(z+h)−g(z+k)+g(z)]=2Bmhk∈H。分母を払う。
@@ -1359,7 +1370,7 @@ H を U の値の差が生成する加法群とする。H=0 なら、U=b g の�
 一方 hL(f(r)−f(s))∈H。a は有理数なので分母を払って引けば r−s の固定非零倍が H に属する。よって H=R。
 従って E は (u,∞) で定数 C。(1) より a x(f(x)−mx)=C+mu−v。大きな x で左辺は a x C なので C=0、さらに全 x≠0 で f(x)=mx。
 
-【逆と原点の検査】c=0 なら代入して成立。c≠0 なら異なる出力 V=d f(a t²), U=b g の型は (1) が dc=0 を要求して不可。V=mU では左辺引数が零にならないことが必要十分。U=b g では元の x=0 で t=0 を取れることを検査済みなので不可。U=b f(t) では x≠0 のまま相殺可能。U=b f(t)² では b>0、U=b f(t²) では bc>0 かつ bm>0 の場合だけ相殺不能で、元の x=0 も成立。")}
+【逆と原点の検査】c=0 なら代入して成立。c≠0 なら異なる出力 V=d f(a t²), U=b g の型は元の t=0 の式が dc=0 を要求して不可。V=mU では左辺引数が零にならないことが必要十分。U=b g では元の x=0 で t=0 を取れることを検査済みなので不可。U=b f(t) では x≠0 のまま相殺可能。U=b f(t)² では b>0、U=b f(t²) では bc>0 かつ bm>0 の場合だけ相殺不能で、元の x=0 も成立。")}
         Polarized{a,h,c,..}=>format!("【移動の逆写像】変数交換を許し a={a}, h={h}, c={c} とし g=f−h とおく。
 x≠0 で残る変数について奇数次の多項式は全射だから g(t+a xg(x))=g(t)+c x²（全 t）。x=0 でも自明。
 D を g(t+u)−g(t)=F(u) が t に依存しない u の集合とする。移動の合成と逆から加法群で F は加法的。
