@@ -175,6 +175,7 @@ fn tactic_arbitrary_family() {
             ArbPiece::NonPos => "NonPos",
             ArbPiece::Choice(_, _) => "Choice",
             ArbPiece::LogMap { .. } => "LogMap",
+            ArbPiece::LogCone(_) => "LogCone",
             ArbPiece::FieldMap { .. } => "FieldMap",
             ArbPiece::Fixed(_) => "Fixed",
         };
@@ -1198,5 +1199,43 @@ fn ray_difference_output_nonzero_base() {
         use fe_kernel::poly::q;
         assert_eq!((q(d)*q(a),q(d)*q(d)),(q(a*d)/q(b)*q(b),q(d*d)));
         assert_ne!(q(d*d),q(d));
+    }
+}
+
+#[test]
+fn tactic_log_cone_outside() {
+    for eq in [
+        "f(3*x*f(y)+3*y*f(x))=3*x*y+3*f(x)*f(y)",
+        "f(-5*y*x-5*f(y)*f(x))=-5*y*f(x)-5*x*f(y)",
+        "f(7*x^3*f(y)+7*y*f(x^3))=7*x^3*y+7*f(x^3)*f(y)",
+        "f(4*y*f(x)+4*x*f(y))=4*f(y*x)+4*f(y)*f(x)",
+    ] {
+        let (l,r,out)=run(eq,1);
+        assert_eq!(out.status,"special_exist","{eq}");
+        let fam=out.arb_found.as_ref().unwrap();
+        assert!(matches!(fam.pieces(),[fe_kernel::ArbPiece::LogCone(_)]));
+        assert!(Kernel::new(l,r).unwrap().verify_arbitrary(vec![],fam.pieces().to_vec()).is_ok());
+        assert!(fe_solver::solve::report(&out).contains("積の二色分解"));
+    }
+}
+
+#[test]
+fn image_pencil_intercept_output() {
+    for (a,d,h,x,y) in [(1,1,1,"x","y"),(3,-7,-4,"y","x"),(-5,3,2,"x","y"),(2,5,0,"y","x")] {
+        let eq=format!("f(({a})*{x}^2-({h})+({d})*{x}*f({y}^3+5))=({a})*{x}^2+({d})*{x}*f({y}^3+5)");
+        let (l,r,out)=run(&eq,2);
+        let mut k=Kernel::new(l.clone(),r.clone()).unwrap();
+        assert_eq!(k.classify_range().unwrap(),"image_pencil");
+        assert_eq!(out.status,"complete");
+        let report=fe_solver::solve::report(&out);
+        assert!(report.contains("m(U(x)+W(x)h)+h=V(x)+dxh"));
+        assert!(report.contains(&format!("f(t) = (1)·t+({h})")),"{report}");
+        check_families(&eq,&l,&r,&out);
+        let z=Poly::var(0);
+        let v=z.pow(2).scale(&fe_kernel::poly::q(a));
+        let u=v.sub(&Poly::int(h));
+        let lhs=u.add(&z.scale(&fe_kernel::poly::q(d*h))).add(&Poly::int(h));
+        assert_eq!(lhs,v.add(&z.scale(&fe_kernel::poly::q(d*h))));
+        assert_eq!(lhs==v,h==0);
     }
 }

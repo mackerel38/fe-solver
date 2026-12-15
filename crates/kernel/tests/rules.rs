@@ -1981,3 +1981,26 @@ fn field_map_retraction_and_homogeneous_residual_guards() {
     assert!(!check(f(xy.sub(&product)),product.clone(),true,q(1)));
     assert!(!check(f(xy.add(&f(x()))),product,true,q(1)));
 }
+
+#[test]
+fn log_cone_only_verified_colours_and_slopes() {
+    use fe_kernel::ArbPiece::{Free, LogCone};
+    let xy = x().mul(&y());
+    let a = x().mul(&f(y())).add(&y().mul(&f(x())));
+    let b = xy.add(&f(x()).mul(&f(y())));
+    let k = Kernel::new(f(a.clone()), b.clone()).unwrap();
+    let cone = LogCone([1,-1,1,-1]);
+    assert!(k.verify_arbitrary(vec![], vec![cone.clone()]).is_ok());
+    for wrong in [[1,1,1,1],[1,-2,1,-2],[1,-1,1,1]] {
+        assert!(k.verify_arbitrary(vec![], vec![LogCone(wrong)]).is_err());
+    }
+    assert!(k.verify_arbitrary(vec![q(0)], vec![cone.clone()]).is_err());
+    assert!(k.verify_arbitrary(vec![q(0)], vec![Free,cone.clone(),Free]).is_err());
+    // This false identity would pass if the colour of a mixed product
+    // were always assumed to equal the first factor's.
+    for (l,r) in [(f(xy),x().mul(&f(y()))),(f(a),b.add(&x())),
+        (f(x().add(&y())),f(x()).add(&f(y()))),
+        (f(x().pow(3).mul(&y())),x().pow(2).mul(&f(x().mul(&y()))))] {
+        assert!(Kernel::new(l,r).unwrap().verify_arbitrary(vec![],vec![cone.clone()]).is_err());
+    }
+}

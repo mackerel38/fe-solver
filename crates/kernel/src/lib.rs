@@ -49,6 +49,7 @@
 pub mod clause;
 pub mod kernel;
 pub mod piecewise;
+mod cone;
 pub mod poly;
 pub mod rational;
 

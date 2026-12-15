@@ -158,6 +158,8 @@ pub enum ArbPiece {
     LogMap { scale: Q, bound: u8, projection: bool },
     /// 実代数的数の対数への射影を使う全域専用の族。verify_field 参照。
     FieldMap { scale: Q, residual: bool },
+    /// Slopes on positive and negative axes, each ordered by colour 0,1.
+    LogCone([i8;4]),
     Choice(Poly, Poly),
 }
 
@@ -286,7 +288,7 @@ fn expand(p: &Poly, breaks: &[Q], pieces: &[ArbPiece], sx: i32, sy: i32, budget:
                                 out.push(Case { value, conds: conds.clone(), choices });
                             };
                             match pc {
-                                ArbPiece::FieldMap { .. } | ArbPiece::LogMap { .. } => return None,
+                                ArbPiece::LogCone(_) | ArbPiece::FieldMap { .. } | ArbPiece::LogMap { .. } => return None,
                                 ArbPiece::Fixed(g) => push(g.subst_vars(&[v.clone()]), None),
                                 ArbPiece::Free => push(syms.get(v, i, None), None),
                                 ArbPiece::NonNeg => push(syms.get(v, i, Some(2)), None),
@@ -700,6 +702,11 @@ fn verify_field(lhs: &Poly, rhs: &Poly, scale: &Q, residual: bool) -> Result<(),
 }
 /// 任意の区間をもつ族が方程式 lhs = rhs の解であることを確かめる（開区間の少なくとも 1 つが任意の値であること）
 pub(crate) fn verify_arbitrary(lhs: &Poly, rhs: &Poly, breaks: &[Q], pieces: &[ArbPiece]) -> Result<(), String> {
+    if let [ArbPiece::LogCone(r)] = pieces {
+        if !breaks.is_empty() {return Err("二色分解は全域専用".into())}
+        return crate::cone::verify(lhs,rhs,r);
+    }
+    if pieces.iter().any(|p|matches!(p,ArbPiece::LogCone(_))){return Err("区間との混用不可".into())}
     if let [ArbPiece::FieldMap { scale, residual }] = pieces {
         if !breaks.is_empty() { return Err("代数的倍率型は全域専用".into()); }
         return verify_field(lhs,rhs,scale,*residual);

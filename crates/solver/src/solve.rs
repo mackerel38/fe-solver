@@ -222,6 +222,20 @@ fn solve_once(lhs: Poly, rhs: Poly, timeout: Duration, width: f64) -> Result<Sol
             }
         }
     }
+    if !concl.complete && add_found.is_none() && arb_found.is_none() && qs_found.is_none() && alg_found.is_none() {
+        // Colour reversal at zero is not assumed. Try both orientations.
+        let rows=[[1,-1],[1,0],[1,1],[-1,1],[0,1],[0,0],[-1,-1],[1,-2],[-2,1],[0,2],[0,-1],[-1,0]];
+        'cone: for [a,b] in rows {
+            for [c,d] in rows {
+                let piece=fe_kernel::ArbPiece::LogCone([a,b,c,d]);
+                if let Ok(fam)=s.e.k.verify_arbitrary(vec![],vec![piece]){
+                    arb_found=Some(fam);
+                    *s.stats.entry("log_cone".into()).or_default()+=1;
+                    break 'cone;
+                }
+            }
+        }
+    }
     // 健全性の確認: 解の集合を決めた（complete / special）のに、任意の区間をもつ族（無数の、区分的な式で書けない解を含む）が
     // 解なら矛盾。そのときは内部エラーとして報告する（起きてはならない）。有理数と無理数で式を変える族も同じ
     // （多項式・区分的な式で書けず、加法的関数 + 多項式の形でもない）

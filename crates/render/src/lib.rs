@@ -763,7 +763,7 @@ fn piece_within(g: &Poly, pc: &fe_kernel::ArbPiece, lo: &Option<Q>, hi: &Option<
     use fe_kernel::ArbPiece;
     use num_traits::{Signed, Zero};
     match pc {
-        ArbPiece::FieldMap { .. } | ArbPiece::LogMap { .. } => false,
+        ArbPiece::LogCone(_) | ArbPiece::FieldMap { .. } | ArbPiece::LogMap { .. } => false,
         ArbPiece::Fixed(h) => h == g,
         ArbPiece::Free => true,
         ArbPiece::Choice(a, b) => a == g || b == g,
@@ -939,6 +939,9 @@ pub fn fmt_arb(fam: &fe_kernel::ArbFamily) -> String {
     let n = Names::plain();
     let br = fam.breaks();
     let pcs = fam.pieces();
+    if let [ArbPiece::LogCone([a,b,c,d])] = pcs {
+        return format!("任意の有理線形写像 L:R→Q（正の有理数の対数で零）を選ぶ。f(0)=0。t≠0 の色を L(log|t|)>0 なら1、他は0とする。f(t)/t は色0,1の順に t>0 で ({a},{b})、t<0 で ({c},{d})。");
+    }
     if let [ArbPiece::FieldMap {scale,residual}] = pcs {
         return format!("K を実代数的数体、A を実数から log(K の正元) への任意の有理線形射影（像上で恒等）とする。t≠0 で a(t)=exp(A(log|t|))、a(0)=1 として f(t)=({scale})·{}", if *residual {"t/a(t)"} else {"sgn(t) a(t)（sgn(0)=0）"});
     }
@@ -948,7 +951,7 @@ pub fn fmt_arb(fam: &fe_kernel::ArbFamily) -> String {
     }
     let desc = |p: &ArbPiece| -> (bool, String) {
         match p {
-            ArbPiece::FieldMap { .. } | ArbPiece::LogMap { .. } => unreachable!(),
+            ArbPiece::LogCone(_) | ArbPiece::FieldMap { .. } | ArbPiece::LogMap { .. } => unreachable!(),
             ArbPiece::Fixed(g) => (true, fmt_poly(g, &n)),
             ArbPiece::Free => (false, "任意の値".into()),
             ArbPiece::NonNeg => (false, "0 以上の任意の値".into()),
@@ -1017,6 +1020,9 @@ pub fn fmt_arb(fam: &fe_kernel::ArbFamily) -> String {
 
 /// 任意の区間をもつ族による病的な解の存在の説明（検証核の検証 verify_arbitrary の内容）
 pub fn render_arb_exist(_k: &Kernel, fam: &fe_kernel::ArbFamily) -> String {
+    if let [fe_kernel::ArbPiece::LogCone(_)] = fam.pieces() {
+        return format!("【病的な解の存在：積の二色分解】\n{}\n非零有理数倍と正整数乗で色は不変。同色同士の積も同色（対数の和）。x,y の正負零を分け、非零変数と積の色はこの条件が許す全通りを調べる。単項式では xy の共通乗をくくり、残る因子との色が同じならその色を使う。定数は色0、零では f(0)=0。色によらず倍率が同じなら絶対値の多項式の係数が同符号であることから引数の符号だけで評価できる。内側から順に置換すると全場合で両辺が形式的に一致する。正の有理数の対数の張る可算な空間の基底を実数のハメル基底に延長し、追加元ごとに ±1 を独立に指定する。少なくとも片方の半直線で倍率が異なるため、その符号で各追加元の指数関数値の絶対値を持つ入力を取れば選択を復元できる。解は連続体濃度を超え、有限区分多項式では尽くせない。全解の決定ではない。\n",fmt_arb(fam));
+    }
     if let [fe_kernel::ArbPiece::FieldMap {residual,..}] = fam.pieces() {
         let rule=if *residual {
             "r=x/a(x), s=y/a(y) とおく。R(t)=t/a(t) は r,s を固定し、正の実代数的数を 1 に写す。各引数は零か r^i s^j H(a(x),a(y)) で H の非零係数は同符号。H は符号一定の非零代数的数なので、R の値は r^i s^j に H の符号を掛けたもの。"
@@ -1386,7 +1392,7 @@ S=f(R) を T_x(s)=V(x)+dxs (x≠0) は自身の中へ写す。傾き −1 の対
 非自明な平行移動があれば全倍率で共役して S=R。なければ交換子は恒等、全てが対合の固定点 c を固定する。よって V(x)=c(1−dx) (x≠0)、c 中心の全倍率が作用するため S は一点、R または R から c を除いた集合。
 定数でなければ各 x≠0 で W(x)≠0。S が一点欠けても f は U(x)+W(x)S 上で傾き dx/W(x) のアフィン関数。これらは無限点で重なるから同じ直線 mt+h であり m≠0, mW(x)=dx。
 一点欠ける場合は矛盾する。V が偶関数または定符号の型なら c=0 で原点外で V=0 だが、x または f(x) の偶数乗、f(x の偶数乗) の非零倍はいずれも高々一点を除き直線の f では恒等的に消えない。V が x f(x) の非零倍なら二次の係数が消えない。残る U,V がともに f(x) の非零倍の型では、V(x)=c(1−dx) から原点外で直線、c≠0。従って例外点は 0 だけで全ての x≠0 で U(x)+cW(x)=0 が必要だが、W(x)=dx/m に対し U の切片は非零で矛盾。
-ゆえに非定数なら全射で全域で直線。m(p+rm)=d, mrh=0。定数 m=0 も含め、残りの条件は m(U(x)+W(x)h)+h=V(x)（f を直線で置換）。m≠0,r≠0 なら h=0。それ以外は差の x の係数または固定点での評価から非零な高々二次の式で h を絞る。全係数が消える候補だけを残したので逆も成立。"),
+ゆえに非定数なら全射で全域で直線。m(p+rm)=d, mrh=0。定数 m=0 も含め、残りの条件は m(U(x)+W(x)h)+h=V(x)+dxh（f を直線で置換）。m≠0,r≠0 なら h=0。それ以外は差の x の係数または固定点での評価から非零な高々二次の式で h を絞る。全係数が消える候補だけを残したので逆も成立。"),
         ImageGroup{b,d,..}=>format!("変数を必要に応じて交換し、奇数次多項式 Y の全射性から
  f(U(x)+b f(xY))=V(x)+d x f(Y) （b={b}, d={d}）を考える。
 像 S は各 x≠0 で T_x(s)=V(x)+dxs により自身に写る。傾き −1 の写像は対合。従って傾き 1 の合成（平行移動）はこの対合で挟めば逆も使える。各 T_x に逆傾きの写像を合成すると平行移動なので T_x の逆も使える。
